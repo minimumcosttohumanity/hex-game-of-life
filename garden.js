@@ -44,6 +44,38 @@ function hexDistance(a,b){
   const y=Math.abs(ay-by),dy=Math.min(y,N-y)
   return Math.max(dy,Math.min(x,N-x)+dy/2)
 }
+const movementBudget=6,homeRadius=20
+function harvestRoute(start,center,land,eligible){
+  if(land && !land[start])return null
+  // Dijkstra buckets by total entry cost. All entrances to a given hex
+  // cost the same, so its first discovery gives a cheapest route.
+  const buckets=[[start]],parent=new Map([[start,start]])
+  for(let cost=0;cost<buckets.length;cost++){
+    const ring=buckets[cost]
+    if(!ring)continue
+    const sites=ring.filter(eligible)
+    if(sites.length){
+      const target=sites[Math.floor(Math.random()*sites.length)]
+      let pos=target
+      while(cost>movementBudget){
+        cost-=land?land[pos]:1
+        pos=parent.get(pos)
+      }
+      return {target,pos}
+    }
+    for(const i of ring)for(const j of neighbors[i]){
+      if(parent.has(j) || hexDistance(center,j)>homeRadius)continue
+      // Terrain IDs match the movement costs. Zero is impassable water.
+      const entry=land?land[j]:1
+      if(!entry)continue
+      parent.set(j,i)
+      const total=cost+entry
+      if(!buckets[total])buckets[total]=[]
+      buckets[total].push(j)
+    }
+  }
+  return null
+}
 class Garden {
   constructor(points=[],habitat=null){
     this.habitat=habitat
@@ -117,10 +149,6 @@ class Garden {
   reduceAroundSources(amount,includeProtected=false){
     this.reduced=0
     this.hits=[]
-    const sites=[]
-    if(amount && this.teams.size)for(let i=0;i<size;i++){
-      if(this.cells[i] && (includeProtected || !this.protected.has(i)))sites.push(i)
-    }
     for(const [center,team] of this.teams){
       const reserved=new Set()
       team.radius=null
@@ -128,19 +156,11 @@ class Garden {
       while(team.workers.length<amount)team.workers.push(center)
       team.workers.length=amount
       for(let w=0;w<amount;w++){
-        let pos=team.workers[w],target=-1,best=Infinity,ties=0
-        for(const i of sites){
-          if(!this.cells[i] || reserved.has(i))continue
-          const d=hexDistance(pos,i)
-          if(d<best){best=d;target=i;ties=1}
-          else if(d===best && Math.random()<1/++ties)target=i
-        }
-        if(target<0)break
+        const route=harvestRoute(team.workers[w],center,this.habitat?.land,
+          i=>this.cells[i] && !reserved.has(i) && (includeProtected || !this.protected.has(i)))
+        if(!route)break
+        const {target,pos}=route
         reserved.add(target)
-        for(let moves=0;moves<6 && pos!==target;moves++){
-          const distance=hexDistance(pos,target)
-          pos=neighbors[pos].find(j=>hexDistance(j,target)<distance)
-        }
         team.workers[w]=pos
         if(pos!==target)continue
         if(--this.cells[pos]===0){

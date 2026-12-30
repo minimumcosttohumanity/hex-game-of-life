@@ -130,8 +130,8 @@ assert.deepEqual([...distant.hits],[130])
 assert.equal(team.radius,20)
 assert.deepEqual([...team.history],[0,0,0,1])
 for(let i=0;i<40;i++)distant.reduceAroundSources(2)
-assert.equal(team.total,3)
-assert.equal(distant.count,0)
+assert.equal(team.total,1)
+assert.equal(distant.count,2)
 assert.equal(team.radius,null)
 const teams=new Garden([0,60])
 for(const i of [4,5,66,69])teams.plant(i)
@@ -150,3 +150,49 @@ for(const start of [0,151,22499]){
   }
 }
 console.log('Mobile teams, six-step limit, wrapped distances, harvest history and radii passed')
+
+function corridor(){
+  const land=new Uint8Array(size)
+  land[0]=1
+  return new Garden([0],{land,birth:[1,1,1,1]})
+}
+for(const cost of [1,2,3]){
+  const travel=corridor()
+  travel.habitat.land.fill(cost,1,8)
+  travel.plant(7)
+  travel.reduceAroundSources(1)
+  assert.equal(travel.teams.get(0).workers[0],6/cost)
+  assert.equal(travel.reduced,0)
+}
+const mixed=corridor()
+mixed.habitat.land.set([3,2,2,1],1)
+mixed.plant(4)
+mixed.reduceAroundSources(1)
+assert.equal(mixed.teams.get(0).workers[0],2)
+mixed.reduceAroundSources(1)
+assert.equal(mixed.reduced,1)
+const choice=corridor()
+choice.habitat.land.fill(3,1,4)
+choice.habitat.land.fill(1,145,150)
+choice.plant(3)
+choice.plant(145)
+choice.reduceAroundSources(1)
+assert.deepEqual([...choice.hits],[145])
+const blocked=corridor()
+blocked.habitat.land[4]=1
+blocked.plant(4)
+blocked.plant(3) // water biomass is inaccessible even when growth is enabled
+blocked.reduceAroundSources(1)
+assert.equal(blocked.reduced,0)
+assert.equal(blocked.teams.get(0).workers[0],0)
+// The only land bridge between these two boundary sites goes out to radius 21.
+const bridge=corridor()
+bridge.habitat.land.fill(1,1,22)
+for(const i of [170,321,320,470,619])bridge.habitat.land[i]=1
+assert.equal(hexDistance(0,619),21)
+bridge.habitat.land[618]=1
+bridge.plant(618)
+assert.equal(hexDistance(0,618),20)
+for(let t=0;t<6;t++)bridge.reduceAroundSources(1)
+assert.equal(bridge.teams.get(0).workers[0],0)
+console.log('Terrain costs, route choice, water barriers and home radius passed')
