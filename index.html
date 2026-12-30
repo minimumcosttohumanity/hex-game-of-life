@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hexbloom • Model II</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090e18;color:#edf2fb;font:14px "Segoe UI",sans-serif;--mint:#72ebca;--line:#283141;--muted:#9baac1}
+header,main{max-width:1320px;margin:auto;padding:0 3vw}
+header,.row,button,.tools,.brand,.legend{display:flex;align-items:center;justify-content:space-between}
+header{height:76px}.brand{gap:12px;font-weight:650;font-size:23px;letter-spacing:-.7px}
+small,.hint,footer{color:var(--muted);font-size:12px}.brand small{font-weight:400;letter-spacing:0;border-left:1px solid var(--line);padding-left:14px}
+main{display:grid;grid-template-columns:1fr 332px;gap:18px;padding-bottom:24px}
+article,section{border:1px solid var(--line);border-radius:17px;background:#111927;overflow:hidden}
+article{display:flex;flex-direction:column}.tools{padding:13px 17px;gap:7px;flex-wrap:wrap}
+button,select{font:inherit;color:inherit;background:#1b2536;border:1px solid #313d50;padding:8px 12px;border-radius:9px;cursor:pointer;gap:7px;justify-content:center}
+button:hover,select:hover{border-color:var(--mint)}#play{background:var(--mint);color:#082722;font-weight:650;width:98px}
+#speed{margin-left:auto}svg{vertical-align:middle}
+.field{flex:1;background:#070d17;display:grid;place-items:center;border-block:1px solid var(--line);position:relative;overflow:hidden}
+#map{width:100%;max-width:calc(max(550px, 100vh - 207px)*0.868);cursor:crosshair;touch-action:none;display:block}
+.legend{padding:16px 19px;gap:7px;flex-wrap:wrap;font-size:12px;color:var(--muted)}#key{display:flex;gap:4px}
+#key span{display:grid;place-items:center;width:23px;height:25px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);font:bold 11px monospace}
+aside{display:grid;align-content:start;gap:16px}
+section{padding:20px}h2{font-size:16px;margin:0;font-weight:600}b,output,#gen{font-family:Consolas,monospace;font-variant-numeric:tabular-nums}
+b{font-size:32px;font-weight:500}output,#status{color:var(--mint)}#status{margin-right:18px;font-size:13px}
+#chart{display:block;width:100%;height:82px;margin:10px 0 5px}
+label{display:block;margin-top:18px;font-size:13px}input{width:100%;accent-color:var(--mint);margin:10px 0 0;height:14px;cursor:pointer}
+.hint{line-height:1.5;margin-top:7px}hr{border:0;border-top:1px solid var(--line);margin:19px 0}
+#defaults{padding:0;background:none;color:var(--mint);border:0;font-size:12px}
+@media(max-width:880px){main{grid-template-columns:1fr}aside{grid-template-columns:1fr 1fr}.brand small{display:none}}
+@media(max-width:620px){aside{grid-template-columns:1fr}.tools{padding:10px}button,select{padding:7px}#status{display:none}.legend{justify-content:center}}
+.sources label{margin:0;cursor:pointer}.sources input{width:auto;margin:0;vertical-align:middle}.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 4px}
+</style>
+<style>
+.sources{display:flex;align-items:center;gap:10px;padding:0 17px 12px;flex-wrap:wrap}
+
+
+@media(min-width:881px){article{align-self:start;position:sticky;top:8px}#map{max-width:calc(max(420px,100vh - 302px)*0.868)}}
+#place[aria-pressed=true]{border-color:#ffcf75;color:#ffcf75}
+#points{color:#ffcf75}
+.sources label{margin:0;cursor:pointer}.sources input{width:auto;margin:0;vertical-align:middle}.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 4px}
+</style>
+<header><div class="brand"><svg id="logo" width="34" height="38" viewBox="-20 -20 40 40"></svg>Hexbloom <small>Model II</small></div><div><span id="status">● Running</span><small>Generation </small><span id="gen"></span></div></header>
+<main>
+<article>
+<div class="tools">
+<button id="play"></button><button id="step">▸│ Step</button><button id="reset">↻ Restart</button><button id="clear">Clear</button>
+<select id="speed" aria-label="Generations per second"><option value="1">1 gen/s</option><option value="3">3 gen/s</option><option selected value="6">6 gen/s</option><option value="12">12 gen/s</option><option value="24">24 gen/s</option></select>
+</div>
+<div class="sources">
+<button id="place" aria-pressed="false">Place spawners</button><span id="points"></span>
+<label style="color:#ff978f"><input type="checkbox" checked id="effects"> Harvest radius &amp; flashes</label>
+<small id="help">Gold outlines mark radius 2. Clear keeps spawners.</small>
+</div>
+<div class="sources" id="land"><small>Allow spawners on</small></div>
+<div class="field"><canvas id="map" width="2090" height="2408" aria-label="150 by 150 hexagonal garden"></canvas></div>
+<div class="legend"><span>Empty</span><div id="key"></div><span>Full biomass</span><span>150 × 150 · Drag to plant</span></div>
+</article>
+<aside>
+<section><div class="row"><h2>Population</h2><small>Occupied hexes</small></div>
+<div class="row" style="margin-top:12px"><b id="pop"></b><small id="mass"></small><small id="goal"></small></div>
+<canvas id="chart" width="600" height="164"></canvas>
+<footer class="row"><span>Last 120 generations</span><span id="density"></span></footer>
+<hr><div class="row"><h2>Local density</h2><small id="area"></small></div>
+<div class="row" style="margin-top:12px;gap:14px">
+<canvas width="150" height="150" id="heat" style="width:50%;height:auto" aria-label="Local density across the map"></canvas>
+<div class="hint"><span style="color:#82aaff">● Below range</span><br><span style="color:#72ebca">● In range</span><br><span style="color:#ffb569">● Above range</span><br><br><span id="variation"></span></div></div>
+<div class="hint">Each hex samples a wrapped neighbourhood. Counts exclude spawners and their six neighbours.</div></section>
+<section><div class="row"><h2>Growth rules</h2><button id="defaults">Restore defaults</button></div>
+<h3 style="font-size:14px;margin-bottom:0">Terrain</h3>
+<div id="rates" style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px"></div>
+<div class="hint">Growth adds one biomass at the listed chance at target density. Decay independently removes one. A zero growth setting blocks new blooms and pulses.</div>
+<div id="coast"></div>
+<hr><div id="reductionControls"></div>
+<label><input type="checkbox" id="includeProtected" style="width:auto;margin:0;vertical-align:middle"> Harvest protected cells</label>
+<div class="hint">Each spawner harvests one unit from each of the closest occupied hexes within range. Ties are random.</div>
+<div class="hint" id="reduced"></div>
+<hr><div id="controls"></div>
+<hr><div class="hint">Age counts occupied rounds. Biomass ranges from 0 to 7. At zero, the bloom disappears. Natural decay skips the two rings around spawners and their centres.</div>
+</section>
+</aside></main>
+<script src="garden.js"></script>
+<script src="terrain.js"></script><script src="dashboard.js"></script>
+</html>
+
+
+
+
