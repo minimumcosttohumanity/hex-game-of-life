@@ -12,20 +12,32 @@ class SeedGarden extends Garden {
     this.active.set(i,seed)
     this.parents[i]=seed
   }
+  seedGate(turn,rules){
+    const radius=rules.radius??28
+    const ideal=densityTarget(turn,rules)*(1+3*radius*(radius+1))/2500
+    const local=this.measure(radius)
+    return i=>local[i]<ideal
+  }
+  seedChance(i,rules){
+    const h=this.habitat
+    return (rules.seeds??.45)/100/(h && !h.foothill[i]?1+h.preference:1)
+  }
+  growthChance(i){return this.fertility(i)}
+  decayChance(i,rules){
+    const h=this.habitat
+    return (h?h.decay[h.land[i]]:.1)*(rules.decayScale??100)/100
+  }
   plant(i,rules={}){
-    const {radius=28,lifetime=14}=rules
+    const {lifetime=14}=rules
     if(i<0 || this.cells[i] || this.active.has(i) || this.exempt.has(i) || !this.fertility(i))return false
-    const ideal=densityTarget(this.tick,rules)*(1+3*radius*(radius+1))/2500
-    if(this.measure(radius)[i]>=ideal)return false
+    if(!this.seedGate(this.tick,rules)(i))return false
     super.plant(i)
     this.register(i,this.tick,lifetime)
     return true
   }
   step(rules={}){
-    const {radius=28,lifetime=14,seeds=.45,spread=12,decayScale=100,
-      reductions=2,includeProtected=false}=rules
-    const local=this.measure(radius),h=this.habitat,turn=this.tick+1
-    const ideal=densityTarget(turn,rules)*(1+3*radius*(radius+1))/2500
+    const {lifetime=14,spread=12,reductions=2,includeProtected=false}=rules
+    const turn=this.tick+1,allowed=this.seedGate(turn,rules)
     const next=this.cells.slice()
     // Only this generation's existing patch cells can grow and spread.
     // Reserve each new hex for one parent, including at patch boundaries.
@@ -34,7 +46,7 @@ class SeedGarden extends Garden {
       const seed=this.parents[i]
       if(seed && turn<=seed.expires){
         const rate=this.fertility(i)
-        if(next[i]<7 && Math.random()<rate)next[i]++
+        if(next[i]<7 && Math.random()<this.growthChance(i))next[i]++
         if(rate && Math.random()<spread/100){
           const open=neighbors[i].filter(j=>!this.cells[j] && !next[j] &&
             !this.active.has(j) && !this.exempt.has(j) && this.fertility(j))
@@ -45,16 +57,15 @@ class SeedGarden extends Garden {
           }
         }
       }else if(!this.protected.has(i)){
-        const loss=(h?h.decay[h.land[i]]:.1)*decayScale/100
+        const loss=this.decayChance(i,rules)
         if(Math.random()<loss)next[i]--
       }
     }
-    // Density controls independent seeds only. Descendants can cross the threshold.
+    // The model-specific gate applies only to independent seeds.
     for(let i=0;i<size;i++){
-      if(local[i]>=ideal || this.cells[i] || next[i] || this.exempt.has(i) ||
+      if(!allowed(i) || this.cells[i] || next[i] || this.exempt.has(i) ||
          this.active.has(i) || !this.fertility(i))continue
-      const weight=h && !h.foothill[i]?1/(1+h.preference):1
-      if(Math.random()<seeds/100*weight){
+      if(Math.random()<this.seedChance(i,rules)){
         this.register(i,turn,lifetime)
         next[i]=1
       }

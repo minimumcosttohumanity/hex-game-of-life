@@ -1,9 +1,18 @@
 const $=id=>document.getElementById(id)
-const modelIII=new URLSearchParams(location.search).get('model')!=='2'
-$('model').value=modelIII?'3':'2'
+const selected=new URLSearchParams(location.search).get('model')
+const model=['2','3'].includes(selected)?selected:'1'
+const modelI=model==='1',modelIII=model==='3',patches=model!=='2'
+const Simulation=modelI?EmergentGarden:modelIII?SeedGarden:Garden
+$('model').value=model
 $('model').onchange=()=>{location.search='?model='+$('model').value}
-document.title='Hexbloom • Model '+(modelIII?'III':'II')
-$('seedPanel').hidden=!modelIII
+document.title='Hexbloom • Model '+'I'.repeat(Number(model))
+$('seedPanel').hidden=!patches
+if(modelI){
+  $('seedHint').textContent='Each natural bloom holds one unit. Descendants share the original seed’s expiry. Density is measured only.'
+  $('terrainHint').textContent='Seed chances apply per empty hex each round. Zero water chance also blocks spread into water.'
+  $('chartHint').textContent='Observed occupancy · Last 120 generations'
+  $('heatKey').innerHTML=$('heatKey').innerHTML.replace('Below range','Below mean').replace('In range','Near mean').replace('Above range','Above mean')
+}
 if(modelIII)$('terrainHint').textContent='Growth adds one unit per successful roll while the seed is active. Decay removes one after expiry. Zero growth blocks new biomass on that terrain.'
 const colors=['#162232','#563a83','#9858cb','#bf83ff','#d9baff','#d7f7ff','#94f9dc','#50ff92']
 colors.forEach((c,i)=>{
@@ -12,7 +21,14 @@ colors.forEach((c,i)=>{
 })
 const habitat=landscape(terrain)
 const names=['Water','Plain','Hills','Mountains']
-const rules={},specs=[
+const rules={},specs=modelI?[
+ ...names.map((name,t)=>['spawn'+t,name+' seeds',0,100,spawnDefaults[t],'%']),
+ ['lifetime','Seed lifetime',1,100,14,' turns','Applies to new seeds.'],
+ ['spread','Patch spread',0,100,12,'%','Chance per active hex to colonise one free neighbour each round.'],
+ ['expiredDecay','Post-expiry decay',0,100,10,'%','Chance per hex each round after its seed expires.'],
+ ['reductions','Harvesters per spawner',0,100,2,'','Set to 0 to disable'],
+ ['radius','Heatmap radius',1,74,28,' steps','Changes the view only. Colours compare with the current mean ±10%.']
+]:[
  ...names.flatMap((name,t)=>[
    ['birth'+t,name+' growth',0,100,[0,10,8,4][t],'%'],
    ['loss'+t,name+' decay',0,100,[15,10,12,15][t],'%']
@@ -38,22 +54,34 @@ const rules={},specs=[
 
 ]
 for(const [id,title,lo,hi,val,unit,tip] of specs){
-  const group=/^(birth|loss)/.test(id)?'rates':id==='foothills'?'coast':
-    id==='reductions'?'reductionControls':modelIII && ['lifetime','seeds','spread','decayScale'].includes(id)?'seedControls':'controls'
-  $(group).insertAdjacentHTML('beforeend','<label><span class="row">'+title+'<output id="'+id+'Val"></output></span><input type="range" step="'+(id==="seeds"&&modelIII?.05:id==="seeds"||id==="spread"?0.1:1)+'" id="'+id+'" min="'+lo+'" max="'+hi+'" value="'+val+'"></label>'+(tip?'<div class="hint">'+tip+'</div>':''))
+  const group=id.startsWith('spawn')?'seedControls':/^(birth|loss)/.test(id)?'rates':id==='foothills'?'coast':
+    id==='reductions'?'reductionControls':patches && ['lifetime','seeds','spread','decayScale','expiredDecay'].includes(id)?'seedControls':'controls'
+  if(id.startsWith('spawn')){
+    $(group).insertAdjacentHTML('beforeend',`<label class="row">${title}<span><input type="number" min="0" max="100" step="0.01" id="${id}" value="${val}"> %</span></label>`)
+    continue
+  }
+  const increment=id==='seeds' && modelIII ? .05 : ['seeds','spread'].includes(id) ? .1 : 1
+  $(group).insertAdjacentHTML('beforeend','<label><span class="row">'+title+'<output id="'+id+'Val"></output></span><input type="range" step="'+increment+'" id="'+id+'" min="'+lo+'" max="'+hi+'" value="'+val+'"></label>'+(tip?'<div class="hint">'+tip+'</div>':''))
 }
 function read(changed){
   rules.includeProtected=$('includeProtected').checked
-  for(const [id,,,,,unit] of specs){
-    rules[id]=+$(id).value
-    $(id+'Val').textContent=rules[id]+unit
+  for(const [id,,lo,hi,,unit] of specs){
+    rules[id]=Math.max(lo,Math.min(hi,+$(id).value))
+    if($(id+'Val'))$(id+'Val').textContent=rules[id]+unit
   }
-  habitat.birth=names.map((_,t)=>rules['birth'+t]/100)
-  habitat.decay=names.map((_,t)=>rules['loss'+t]/100)
-  habitat.preference=rules.foothills-1
+  if(modelI){
+    if(g)g.waterEnabled=rules.spawn0>0
+  }else{
+    habitat.birth=names.map((_,t)=>rules['birth'+t]/100)
+    habitat.decay=names.map((_,t)=>rules['loss'+t]/100)
+    habitat.preference=rules.foothills-1
+  }
   if(g)draw()
 }
-for(const [id] of specs)$(id).oninput=()=>read(id)
+for(const [id] of specs){
+  $(id).oninput=()=>read(id)
+  if(id.startsWith('spawn'))$(id).onchange=()=>{$(id).value=rules[id]}
+}
 $('includeProtected').onchange=()=>read()
 $('defaults').onclick=()=>{for(const [id,,,,v] of specs)$(id).value=v;$('includeProtected').checked=false;read()}
 const map=$('map'),ctx=map.getContext('2d'),bg=document.createElement('canvas')
@@ -160,7 +188,7 @@ function draw(){
       ctx.stroke()
     }
   }
-  if(modelIII && $('showSeeds').checked){
+  if(patches && $('showSeeds').checked){
     ctx.resetTransform()
     for(const i of g.active.keys()){
       const [x,y]=xy[i]
@@ -206,13 +234,13 @@ function harvestCharts(){
   })
 }
 function stats(){
-  if(modelIII)$('seedCount').textContent=g.active.size+' active'
+  if(patches)$('seedCount').textContent=g.active.size+' active'
   harvestCharts()
   $('mass').textContent=g.cells.reduce((sum,b)=>sum+b,0).toLocaleString()+' biomass'
   $('reduced').textContent='Harvest last round · '+g.reduced
   const r=rules.radius,area=1+3*r*(r+1),field=g.measure(r)
-  const target=densityTarget(g.tick,rules)
-  const expected=target*area/2500,band=expected*rules.tolerance/100
+  const target=modelI?g.count/9:densityTarget(g.tick,rules)
+  const expected=target*area/2500,band=expected*(rules.tolerance??10)/100
   const mean=g.count*area/size
   let variance=0
   const blue=[84,128,235],green=[92,209,176],orange=[248,157,81]
@@ -229,16 +257,18 @@ function stats(){
   $('variation').textContent='Mean '+mean.toFixed(1)+' cells · SD '+Math.sqrt(variance/size).toFixed(1)
   $('gen').textContent=g.tick.toLocaleString()
   $('pop').textContent=g.count.toLocaleString()
-  $('goal').textContent='Target '+Math.round(target*9)
-  $('wave').textContent='Target '+target.toFixed(1)+' / 2,500'
+  $('goal').textContent=modelI?'': 'Target '+Math.round(target*9)
+  $('wave').textContent=modelI?(100*g.count/size).toFixed(2)+'% occupied':'Target '+target.toFixed(1)+' / 2,500'
   $('density').textContent=(g.count/9).toFixed(1)+' / 2,500'
   const c=$('chart').getContext('2d')
   const top=Math.max(1,...historyData.flatMap(p=>[p.goal,p.count]))*1.14,y=n=>162-158*n/top
   c.clearRect(0,0,600,164)
+  if(!modelI){
   c.setLineDash([6,4]);c.strokeStyle='#ffcf75';c.lineWidth=2
   c.beginPath()
   historyData.forEach((p,i)=>c.lineTo(600-(historyData.length-1-i)*5,y(p.goal)))
   c.stroke()
+  }
   c.setLineDash([]);c.beginPath()
   historyData.forEach((p,i)=>c.lineTo(600-(historyData.length-1-i)*5,y(p.count)))
   c.lineWidth=3;c.strokeStyle='#72ebca';c.stroke()
@@ -248,7 +278,7 @@ function stats(){
 }
 function advance(){
   g.step(rules);until=g.hits.length?performance.now()+220:0
-  historyData.push({count:g.count,goal:9*densityTarget(g.tick,rules)})
+  historyData.push({count:g.count,goal:modelI?0:9*densityTarget(g.tick,rules)})
   if(historyData.length>120)historyData.shift()
 }
 function run(on){
@@ -265,9 +295,10 @@ function setPlacement(on){
 }
 $('place').onclick=()=>{run(false);setPlacement(!placing)}
 function reset(seed){
-  g=new (modelIII?SeedGarden:Garden)(g?.sources.keys(),habitat);historyData=[]
+  g=new Simulation(g?.sources.keys(),habitat);historyData=[]
+  if(modelI)g.waterEnabled=rules.spawn0>0
   until=0
-  historyData.push({count:0,goal:9*densityTarget(0,rules)})
+  historyData.push({count:0,goal:modelI?0:9*densityTarget(0,rules)})
   run(seed)
   draw()
 }
@@ -286,7 +317,7 @@ map.onmousemove=e=>{
   const type=habitat.land[i]
   const origin=habitat.border.has(i)?'Water border':'Generated'
   map.title='('+Math.floor(i/N)+', '+i%N+') '+names[type]+' · Biomass '+g.cells[i]+' · Age '+g.ages[i]+' · '+origin+(habitat.foothill[i]===1?' · Sea-facing foothill':'')
-  const seed=modelIII && g.parents[i]
+  const seed=patches && g.parents[i]
   if(seed)map.title+=' · Seed #'+seed.id+' ('+Math.floor(seed.origin/N)+', '+seed.origin%N+') · '+(seed.expires>g.tick?(seed.expires-g.tick)+' turns left':'Expired')
   map.style.cursor=(!g.fertility(i)||placing&&!allowed[type].checked)&&!(placing&&g.sources.has(i))?'not-allowed':'crosshair'
 }
@@ -301,8 +332,8 @@ function paint(e){
       }
       g.toggleSource(i)
       setPlacement(true)
-    }else if(modelIII){
-      $('help').textContent=g.plant(i,rules)?'Seed planted. White rings mark active seeds.':'Choose empty, growth-enabled terrain below the density target.'
+    }else if(patches){
+      $('help').textContent=g.plant(i,rules)?'Seed planted. White rings mark active seeds.':modelI?'Choose an empty, eligible hex.':'Choose empty, growth-enabled terrain below the density target.'
     }else g.plant(i)
     draw()
   }
@@ -315,6 +346,3 @@ function frame(t){
   requestAnimationFrame(frame)
 }
 read();reset(false);requestAnimationFrame(frame)
-
-
-
