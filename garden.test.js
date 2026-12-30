@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict')
 const vm=require('node:vm')
-const {Garden,neighbors,size,landscape,hexDistance}=vm.runInNewContext(require('node:fs').readFileSync(__dirname+'/garden.js','utf8')+';({Garden,neighbors,size,landscape,hexDistance})')
+const {Garden,neighbors,size,landscape,hexDistance,densityTarget}=vm.runInNewContext(require('node:fs').readFileSync(__dirname+'/garden.js','utf8')+';({Garden,neighbors,size,landscape,hexDistance,densityTarget})')
 for(const center of [0,149,150,22499,11325]){
   const g=new Garden()
   g.plant(center)
@@ -45,7 +45,9 @@ assert.equal(h.reduced,0)
 h.reduceAroundSources(1)
 assert.equal(h.cells[3],3)
 h.reduceAroundSources(100,true)
+// A harvest at home no longer blocks other deployments.
 assert.equal(h.reduced,5)
+assert.ok(h.teams.get(0).workers.length>=5)
 assert.equal(h.count,1)
 const overlap=new Garden([0,1])
 overlap.plant(0)
@@ -91,14 +93,14 @@ testAge.step(isolated)
 assert.equal(testAge.cells[hill],0)
 assert.equal(testAge.ages[hill],0)
 const nearest=new Garden([0])
-for(const i of [3,4,145])nearest.plant(i)
+for(const i of [3,4,144])nearest.plant(i)
 nearest.cells[3]=6
 nearest.ages[3]=15
 nearest.reduceAroundSources(2)
 assert.deepEqual([...nearest.hits],[3,4])
 assert.equal(nearest.cells[3],5)
 assert.equal(nearest.ages[3],15)
-assert.equal(nearest.cells[145],1)
+assert.equal(nearest.cells[144],1)
 const empty=new Garden()
 empty.step({...isolated,seeds:100,tolerance:100})
 assert.equal(empty.count,0)
@@ -106,13 +108,24 @@ empty.plant(20)
 empty.step({...isolated,spread:100})
 assert.equal(neighbors[20].filter(i=>empty.cells[i]).length,1)
 const ridge=new Uint8Array(size).fill(1)
-ridge[30*150+70]=3
+ridge.fill(3,30*150+66,30*150+75)
+ridge[30*150+75]=2
+assert.equal(landscape(ridge).foothill.some(Boolean),false)
+ridge[30*150+75]=3
 const profile=landscape(ridge)
 for(let d=1;d<=4;d++){
   assert.equal(profile.foothill[(30-d)*150+70],1)
   assert.equal(profile.foothill[(30+d)*150+70],0)
 }
 assert.equal(profile.foothill[25*150+70],0)
+ridge[29*150+70]=2
+const slope=landscape(ridge)
+assert.equal(slope.foothill[29*150+70],0)
+assert.equal(slope.foothill[28*150+70],1)
+const belts=new Uint8Array(size).fill(1)
+for(let x=10;x<145;x+=6)belts.fill(3,x*150,(x+1)*150)
+assert.equal(landscape(belts).foothill.filter(Boolean).length,2250)
+assert.ok(habitat.foothill.filter(Boolean).length<=2250)
 console.log('Model II growth, decay, age, harvest order, terrain, spread and foothills passed')
 
 const distant=new Garden([0])
@@ -196,3 +209,88 @@ assert.equal(hexDistance(0,618),20)
 for(let t=0;t<6;t++)bridge.reduceAroundSources(1)
 assert.equal(bridge.teams.get(0).workers[0],0)
 console.log('Terrain costs, route choice, water barriers and home radius passed')
+
+const lane=corridor()
+lane.habitat.land.fill(1,0,15)
+lane.plant(10)
+lane.plant(12)
+lane.reduceAroundSources(2)
+assert.deepEqual([...lane.teams.get(0).workers],[6,5])
+assert.equal(lane.reduced,0)
+
+const contested=new Garden([0,10])
+contested.plant(5)
+contested.cells[5]=4
+contested.reduceAroundSources(3)
+assert.equal(contested.cells[5],3)
+assert.equal(contested.teams.get(10).workers.length,3)
+contested.plant(7)
+contested.reduceAroundSources(3)
+assert.equal(contested.cells[7],0)
+
+const crowded=new Garden([0,1,149,150])
+for(let round=0;round<50;round++){
+  for(let i=3;i<18;i++)crowded.plant(i)
+  crowded.reduceAroundSources(1+round%6)
+  const positions=[...crowded.teams.values()].flatMap(team=>team.workers)
+  assert.equal(new Set(positions).size,positions.length)
+}
+// The flexible worker can reach both sites. Leave the nearer one for
+// the worker at 10, who cannot reach the other one this round.
+const coordinated=new Garden([0,10])
+coordinated.plant(4)
+coordinated.plant(145)
+coordinated.reduceAroundSources(1)
+assert.equal(coordinated.reduced,2)
+assert.equal(coordinated.teams.get(0).workers[0],145)
+assert.equal(coordinated.teams.get(10).workers[0],4)
+const idle=new Garden([0])
+idle.reduceAroundSources(6)
+const deployed=idle.teams.get(0).workers
+assert.equal(new Set(deployed).size,6)
+assert.ok(deployed.every(i=>hexDistance(0,i)<=6))
+console.log('Distributed deployment, coordinated harvesting and shared occupancy passed')
+const cycle=Array.from({length:14},(_,t)=>densityTarget(t))
+assert.equal(cycle[0],50)
+assert.ok(cycle[1]>50 && cycle[8]<50)
+assert.ok(Math.abs(cycle.reduce((a,b)=>a+b)/14-50)<1e-10)
+for(let t=0;t<14;t++){
+  assert.equal(cycle[t],densityTarget(t+14))
+  assert.equal(densityTarget(t,{target:70,amplitude:0}),70)
+}
+console.log('Density cycle, mean and zero amplitude passed')
+
+// A worker can pass a teammate in a one-hex lane, then stop beyond it.
+const passing=corridor()
+passing.habitat.land.fill(1,0,7)
+passing.teams.get(0).workers=[3,0]
+passing.plant(3)
+passing.plant(6)
+passing.reduceAroundSources(2)
+assert.deepEqual([...passing.teams.get(0).workers],[3,6])
+assert.equal(passing.reduced,2)
+
+// A new worker can take over a site when the incumbent reaches another.
+const relay=corridor()
+relay.habitat.land.fill(1,0,12)
+relay.teams.get(0).workers=[5]
+relay.plant(5)
+relay.plant(11)
+relay.reduceAroundSources(2)
+assert.equal(relay.reduced,2)
+assert.deepEqual([...relay.teams.get(0).workers],[11,5])
+
+// Reproduce the seven-worker blockade and exhaust the original inner ring.
+const dense=new Garden([0])
+for(let i=0;i<size;i++)if(hexDistance(0,i)<=12){
+  dense.plant(i)
+  dense.cells[i]=7
+}
+for(let round=0;round<12;round++){
+  const amount=round===0?7:24
+  dense.reduceAroundSources(amount,true)
+  assert.equal(new Set(dense.teams.get(0).workers).size,amount)
+  assert.equal(new Set(dense.hits).size,amount)
+  assert.equal(dense.reduced,amount)
+}
+console.log('Transit, coordinated handoffs and crowded deployment passed')

@@ -1,4 +1,10 @@
 const $=id=>document.getElementById(id)
+const modelIII=new URLSearchParams(location.search).get('model')!=='2'
+$('model').value=modelIII?'3':'2'
+$('model').onchange=()=>{location.search='?model='+$('model').value}
+document.title='Hexbloom • Model '+(modelIII?'III':'II')
+$('seedPanel').hidden=!modelIII
+if(modelIII)$('terrainHint').textContent='Growth adds one unit per successful roll while the seed is active. Decay removes one after expiry. Zero growth blocks new biomass on that terrain.'
 const colors=['#162232','#563a83','#9858cb','#bf83ff','#d9baff','#d7f7ff','#94f9dc','#50ff92']
 colors.forEach((c,i)=>{
   $('key').innerHTML+='<span style="background:'+c+';color:'+(i<=2?'white':'#151829')+'">'+i+'</span>'
@@ -11,22 +17,30 @@ const rules={},specs=[
    ['birth'+t,name+' growth',0,100,[0,10,8,4][t],'%'],
    ['loss'+t,name+' decay',0,100,[15,10,12,15][t],'%']
  ]),
- ['foothills','Sea-facing foothills',1,40,16,'×','Favours plains 1–4 steps from high ground on the side facing the outer ocean.'],
+ ['foothills','Sea-facing foothills',1,40,16,'×','Favours ocean-facing plains 1–4 steps from a range of at least 10 connected mountain hexes.'],
  ['reductions','Harvesters per spawner',0,100,2,'','Set to 0 to disable'],
- ['target','Target per 2,500 hexes',0,200,50,''],
+ ['target','Mean target per 2,500 hexes',0,200,50,''],
+ ['amplitude','Wave amplitude',0,100,20,'%','The target cycles every 14 generations. Set to 0% for a constant target.'],
  ['radius','Density radius',1,74,28,' steps','Distance from each hex, wrapping across edges'],
- ['tolerance','Density tolerance',0,100,10,'%','New independent blooms require density below the lower limit.'],
+ ['tolerance','Density tolerance',0,100,10,'%',modelIII?'Heatmap colour range only. Seeds use the target itself.':'New independent blooms require density below the lower limit.'],
+ ...(modelIII?[
+ ['lifetime','Seed lifetime',1,100,14,' turns','Applies to newly planted seeds.'],
+ ['seeds','Seed chance',0,10,.45,'%','Per eligible foothill per round. Other terrain uses the foothill preference below.'],
+ ['spread','Patch spread',0,100,12,'%','Each active hex can seed one empty neighbour per turn.'],
+ ['decayScale','Post-expiry decay',0,300,100,'%','Multiplier on terrain decay. 100% uses the listed chances.']
+ ]:[
  ['sparseBoost','Extra spawning below range',0,300,100,'%','Applies to new blooms and adjacent spread.'],
  ['crowdDecay','Extra decay above range',0,300,100,'%','100% doubles the terrain decay chance.'],
  ['seeds','New bloom chance',0,10,.5,'%','Per empty foothill at zero density. Other sites receive a lower chance.'],
  ['spread','Adjacent bloom chance',0,100,1.5,'%','Per occupied hex at target density. Each success seeds one empty neighbour.'],
  ['response','Density response',0,6,3,'','Scales growth and spread with local and map-wide occupancy. Zero disables scaling.']
+ ])
 
 ]
 for(const [id,title,lo,hi,val,unit,tip] of specs){
   const group=/^(birth|loss)/.test(id)?'rates':id==='foothills'?'coast':
-    id==='reductions'?'reductionControls':'controls'
-  $(group).insertAdjacentHTML('beforeend','<label><span class="row">'+title+'<output id="'+id+'Val"></output></span><input type="range" step="'+(id==="seeds"||id==="spread"?0.1:1)+'" id="'+id+'" min="'+lo+'" max="'+hi+'" value="'+val+'"></label>'+(tip?'<div class="hint">'+tip+'</div>':''))
+    id==='reductions'?'reductionControls':modelIII && ['lifetime','seeds','spread','decayScale'].includes(id)?'seedControls':'controls'
+  $(group).insertAdjacentHTML('beforeend','<label><span class="row">'+title+'<output id="'+id+'Val"></output></span><input type="range" step="'+(id==="seeds"&&modelIII?.05:id==="seeds"||id==="spread"?0.1:1)+'" id="'+id+'" min="'+lo+'" max="'+hi+'" value="'+val+'"></label>'+(tip?'<div class="hint">'+tip+'</div>':''))
 }
 function read(changed){
   rules.includeProtected=$('includeProtected').checked
@@ -56,9 +70,22 @@ const allowed=names.map((name,t)=>{
 })
 const xy=Array.from({length:size},(_,i)=>{
   const row=Math.floor(i/N),x=8+16*(i%N)+8*(row%2),y=12+dy*row
-  base.setTransform(0,1,1,0,y,x);base.fillStyle=ground[habitat.land[i]];base.fill(hex)
   return [x,y]
 })
+function paintTerrain(){
+  const highlight=$('showFoothills').checked
+  base.resetTransform()
+  base.clearRect(0,0,bg.width,bg.height)
+  xy.forEach(([x,y],i)=>{
+    base.setTransform(0,1,1,0,y,x)
+    base.fillStyle=highlight && habitat.foothill[i]?'#b6af43':ground[habitat.land[i]]
+    base.fill(hex)
+  })
+}
+const foothillCount=habitat.foothill.reduce((sum,v)=>sum+v,0)
+$('showFoothills').parentElement.append(' ('+(100*foothillCount/size).toFixed(1)+'%)')
+$('showFoothills').onchange=()=>{paintTerrain();draw()}
+paintTerrain()
 function at(i){ctx.setTransform(0,1,1,0,xy[i][1],xy[i][0])}
 let until=0
 const teamColors=['#ffad61','#61eaff','#ff82bd','#f0f875']
@@ -108,6 +135,7 @@ function drawEffects(){
     for(const i of g.hits){at(i);ctx.fill(hex);ctx.stroke(hex)}
   }
 }
+$('showSeeds').onchange=()=>draw()
 $('effects').onchange=()=>draw()
 function draw(){
   ctx.resetTransform();ctx.clearRect(0,0,map.width,map.height);ctx.drawImage(bg,0,0)
@@ -130,6 +158,15 @@ function draw(){
       ctx.moveTo(8*x-4.62*y,8*y+4.62*x)
       ctx.lineTo(8*x+4.62*y,8*y-4.62*x)
       ctx.stroke()
+    }
+  }
+  if(modelIII && $('showSeeds').checked){
+    ctx.resetTransform()
+    for(const i of g.active.keys()){
+      const [x,y]=xy[i]
+      ctx.beginPath();ctx.arc(y,x,12,0,Math.PI*2)
+      ctx.lineWidth=6;ctx.strokeStyle='#111827';ctx.stroke()
+      ctx.lineWidth=3;ctx.strokeStyle='white';ctx.stroke()
     }
   }
   drawEffects()
@@ -158,7 +195,8 @@ function harvestCharts(){
   teams.forEach((team,i)=>{
     const row=root.children[i],canvas=row.querySelector('canvas'),c=canvas.getContext('2d')
     row.querySelector('span').textContent=(team.history.at(-1)??0)+' this round · '+team.total+' total'
-    row.querySelector('footer').textContent='Radius '+(team.radius===null?'—':team.radius+' hexes')+' · Scale 0–'+max+' units'
+    const waiting=Math.max(0,rules.reductions-team.workers.length)
+    row.querySelector('footer').textContent='Radius '+(team.radius===null?'—':team.radius+' hexes')+' · Scale 0–'+max+' units · '+team.workers.length+' deployed'+(waiting?' · '+waiting+' waiting':'')
     c.clearRect(0,0,560,94)
     c.fillStyle=teamColors[team.id]
     team.history.forEach((n,j)=>{
@@ -168,11 +206,13 @@ function harvestCharts(){
   })
 }
 function stats(){
+  if(modelIII)$('seedCount').textContent=g.active.size+' active'
   harvestCharts()
   $('mass').textContent=g.cells.reduce((sum,b)=>sum+b,0).toLocaleString()+' biomass'
   $('reduced').textContent='Harvest last round · '+g.reduced
   const r=rules.radius,area=1+3*r*(r+1),field=g.measure(r)
-  const expected=rules.target*area/2500,band=expected*rules.tolerance/100
+  const target=densityTarget(g.tick,rules)
+  const expected=target*area/2500,band=expected*rules.tolerance/100
   const mean=g.count*area/size
   let variance=0
   const blue=[84,128,235],green=[92,209,176],orange=[248,157,81]
@@ -189,22 +229,27 @@ function stats(){
   $('variation').textContent='Mean '+mean.toFixed(1)+' cells · SD '+Math.sqrt(variance/size).toFixed(1)
   $('gen').textContent=g.tick.toLocaleString()
   $('pop').textContent=g.count.toLocaleString()
-  $('goal').textContent='Target '+rules.target*9
+  $('goal').textContent='Target '+Math.round(target*9)
+  $('wave').textContent='Target '+target.toFixed(1)+' / 2,500'
   $('density').textContent=(g.count/9).toFixed(1)+' / 2,500'
-  const c=$('chart').getContext('2d'),goal=rules.target*9
-  const top=Math.max(1,goal,...historyData)*1.14,y=n=>162-158*n/top
+  const c=$('chart').getContext('2d')
+  const top=Math.max(1,...historyData.flatMap(p=>[p.goal,p.count]))*1.14,y=n=>162-158*n/top
   c.clearRect(0,0,600,164)
-  c.setLineDash([9,8]);c.strokeStyle='#929ab3';c.lineWidth=2
-  c.beginPath();c.moveTo(0,y(goal));c.lineTo(600,y(goal));c.stroke()
+  c.setLineDash([6,4]);c.strokeStyle='#ffcf75';c.lineWidth=2
+  c.beginPath()
+  historyData.forEach((p,i)=>c.lineTo(600-(historyData.length-1-i)*5,y(p.goal)))
+  c.stroke()
   c.setLineDash([]);c.beginPath()
-  historyData.forEach((v,i)=>c.lineTo(600-(historyData.length-1-i)*5,y(v)))
+  historyData.forEach((p,i)=>c.lineTo(600-(historyData.length-1-i)*5,y(p.count)))
   c.lineWidth=3;c.strokeStyle='#72ebca';c.stroke()
   c.lineTo(600,164);c.lineTo(600-(historyData.length-1)*5,164)
   const fill=c.createLinearGradient(0,0,0,164)
   fill.addColorStop(0,'#72ebca45');fill.addColorStop(1,'#72ebca00');c.fillStyle=fill;c.fill()
 }
 function advance(){
-  g.step(rules);until=g.hits.length?performance.now()+220:0;historyData.push(g.count);if(historyData.length>120)historyData.shift()
+  g.step(rules);until=g.hits.length?performance.now()+220:0
+  historyData.push({count:g.count,goal:9*densityTarget(g.tick,rules)})
+  if(historyData.length>120)historyData.shift()
 }
 function run(on){
   if(on)setPlacement(false)
@@ -220,9 +265,9 @@ function setPlacement(on){
 }
 $('place').onclick=()=>{run(false);setPlacement(!placing)}
 function reset(seed){
-  g=new Garden(g?.sources.keys(),habitat);historyData=[]
+  g=new (modelIII?SeedGarden:Garden)(g?.sources.keys(),habitat);historyData=[]
   until=0
-  historyData.push(0)
+  historyData.push({count:0,goal:9*densityTarget(0,rules)})
   run(seed)
   draw()
 }
@@ -239,8 +284,10 @@ map.onmousemove=e=>{
   const i=cellAt(e)
   if(i<0)return
   const type=habitat.land[i]
-  const origin=habitat.border.has(i)?'Water border':scanned[i]==='1'?'Scanned':'Estimated'
+  const origin=habitat.border.has(i)?'Water border':'Generated'
   map.title='('+Math.floor(i/N)+', '+i%N+') '+names[type]+' · Biomass '+g.cells[i]+' · Age '+g.ages[i]+' · '+origin+(habitat.foothill[i]===1?' · Sea-facing foothill':'')
+  const seed=modelIII && g.parents[i]
+  if(seed)map.title+=' · Seed #'+seed.id+' ('+Math.floor(seed.origin/N)+', '+seed.origin%N+') · '+(seed.expires>g.tick?(seed.expires-g.tick)+' turns left':'Expired')
   map.style.cursor=(!g.fertility(i)||placing&&!allowed[type].checked)&&!(placing&&g.sources.has(i))?'not-allowed':'crosshair'
 }
 function paint(e){
@@ -254,6 +301,8 @@ function paint(e){
       }
       g.toggleSource(i)
       setPlacement(true)
+    }else if(modelIII){
+      $('help').textContent=g.plant(i,rules)?'Seed planted. White rings mark active seeds.':'Choose empty, growth-enabled terrain below the density target.'
     }else g.plant(i)
     draw()
   }

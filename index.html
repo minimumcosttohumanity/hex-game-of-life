@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hexbloom • Model II</title>
+<title>Hexbloom • Model III</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#090e18;color:#edf2fb;font:14px "Segoe UI",sans-serif;--mint:#72ebca;--line:#283141;--muted:#9baac1}
 header,main{max-width:1320px;margin:auto;padding:0 3vw}
@@ -39,7 +39,7 @@ label{display:block;margin-top:18px;font-size:13px}input{width:100%;accent-color
 #points{color:#ffcf75}
 .sources label{margin:0;cursor:pointer}.sources input{width:auto;margin:0;vertical-align:middle}.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 4px}
 </style>
-<header><div class="brand"><svg id="logo" width="34" height="38" viewBox="-20 -20 40 40"></svg>Hexbloom <small>Model II</small></div><div><span id="status">● Running</span><small>Generation </small><span id="gen"></span></div></header>
+<header><div class="brand"><svg id="logo" width="34" height="38" viewBox="-20 -20 40 40"></svg>Hexbloom <select id="model" aria-label="Simulation model"><option value="3">Model III</option><option value="2">Model II</option></select></div><div><span id="status">● Running</span><small>Generation </small><span id="gen"></span></div></header>
 <main>
 <article>
 <div class="tools">
@@ -49,6 +49,7 @@ label{display:block;margin-top:18px;font-size:13px}input{width:100%;accent-color
 <div class="sources">
 <button id="place" aria-pressed="false">Place spawners</button><span id="points"></span>
 <label><input type="checkbox" checked id="reach"> Harvest radii</label>
+<label style="color:#eee875"><input type="checkbox" id="showFoothills"> Show foothills</label>
 <label style="color:#ff978f"><input type="checkbox" checked id="effects"> Harvest flashes</label>
 <small id="help">Gold outlines mark radius 2. Clear keeps spawners.</small>
 </div>
@@ -57,10 +58,17 @@ label{display:block;margin-top:18px;font-size:13px}input{width:100%;accent-color
 <div class="legend"><span>Empty</span><div id="key"></div><span>Full biomass</span><span>150 × 150 · Drag to plant</span></div>
 </article>
 <aside>
+<section id="seedPanel">
+<div class="row"><h2>Seed patches</h2><output id="seedCount"></output></div>
+<label><input type="checkbox" id="showSeeds" checked style="width:auto;margin:0"> Mark active seeds with white rings</label>
+<div id="seedControls"></div>
+<div class="hint">Only below-target areas admit seeds. All descendants share their seed’s expiry. Active patches grow and spread freely. Expired patches only decay. Harvesting applies in both phases.</div>
+</section>
 <section><div class="row"><h2>Population</h2><small>Occupied hexes</small></div>
 <div class="row" style="margin-top:12px"><b id="pop"></b><small id="mass"></small><small id="goal"></small></div>
 <canvas id="chart" width="600" height="164"></canvas>
-<footer class="row"><span>Last 120 generations</span><span id="density"></span></footer>
+<footer class="row"><span style="color:#72ebca" id="density"></span><span style="color:#ffcf75" id="wave"></span></footer>
+<div class="hint">Last 120 generations · 14-generation target cycle</div>
 <hr><div class="row"><h2>Local density</h2><small id="area"></small></div>
 <div class="row" style="margin-top:12px;gap:14px">
 <canvas width="150" height="150" id="heat" style="width:50%;height:auto" aria-label="Local density across the map"></canvas>
@@ -70,20 +78,20 @@ label{display:block;margin-top:18px;font-size:13px}input{width:100%;accent-color
 <div class="hint">Units per round · Last 120 rounds</div>
 <div class="hint" id="harvestCharts"></div>
 <hr><div id="reductionControls"></div>
-<div class="hint">Harvesters have 6 movement points per round. Plains cost 1, hills 2 and mountains 3. Water blocks movement. Harvesters stay within 20 hexes of home and take one unit on arrival. Outlines show the farthest harvest this round.</div>
+<div class="hint">Teams coordinate distinct targets. Harvesters can pass through each other but must finish on separate hexes. Idle workers spread out. Each has 6 movement points and stays within 20 hexes of home. Plains cost 1, hills 2 and mountains 3. Water blocks movement.</div>
 <label><input type="checkbox" id="includeProtected" style="width:auto;margin:0;vertical-align:middle"> Harvest protected cells</label>
 <div class="hint" id="reduced"></div></section>
 <section><div class="row"><h2>Growth rules</h2><button id="defaults">Restore defaults</button></div>
 <h3 style="font-size:14px;margin-bottom:0">Terrain</h3>
 <div id="rates" style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px"></div>
-<div class="hint">Growth adds one biomass at the listed chance at target density. Decay independently removes one. A zero growth setting blocks new blooms and pulses.</div>
+<div id="terrainHint" class="hint">Growth adds one biomass at the listed chance at target density. Decay independently removes one. A zero growth setting blocks new blooms and pulses.</div>
 <div id="coast"></div>
 <hr><div id="controls"></div>
 <hr><div class="hint">Age counts occupied rounds. Biomass ranges from 0 to 7. At zero, the bloom disappears. Natural decay skips the two rings around spawners and their centres.</div>
 </section>
 </aside></main>
 <script src="garden.js"></script>
-<script src="terrain.js"></script><script src="dashboard.js"></script>
+<script src="model3.js"></script><script src="terrain.js"></script><script src="dashboard.js"></script>
 </html>
 
 
