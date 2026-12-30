@@ -101,7 +101,7 @@ class Garden {
     this.cachedRadius=radius
     return field
   }
-  reduceAroundSources(amount,radius,includeProtected=false){
+  reduceAroundSources(amount,includeProtected=false){
     this.reduced=0
     this.hits=[]
     if(!amount)return
@@ -109,7 +109,7 @@ class Garden {
       // Breadth-first rings guarantee that no farther cell wins a tie.
       const seen=new Set([center])
       let ring=[center],remaining=amount
-      for(let d=0;d<=radius && remaining;d++){
+      while(ring.length && remaining){
         const candidates=ring.filter(i=>this.cells[i] && (includeProtected || !this.protected.has(i)))
         while(remaining && candidates.length){
           const j=Math.floor(Math.random()*candidates.length),i=candidates[j]
@@ -124,7 +124,7 @@ class Garden {
           this.reduced++
           remaining--
         }
-        if(!remaining || d===radius)break
+        if(!remaining)break
         const next=[]
         for(const i of ring)for(const j of neighbors[i])if(!seen.has(j)){
           seen.add(j);next.push(j)
@@ -134,7 +134,7 @@ class Garden {
     }
   }
   step({target=50,radius=28,tolerance=10,seeds=.5,spread=1.5,response=3,
-        reductions=2,reduceRadius=10,includeProtected=false}={}){
+        reductions=2,includeProtected=false}={}){
     const cells=this.cells,h=this.habitat,local=this.measure(radius)
     const ideal=target*(1+3*radius*(radius+1))/2500
     const low=ideal*(1-tolerance/100)
@@ -177,7 +177,7 @@ class Garden {
     this.cells=next
     this.tick++
     this.cachedRadius=0
-    this.reduceAroundSources(reductions,reduceRadius,includeProtected)
+    this.reduceAroundSources(reductions,includeProtected)
   }
 }
 

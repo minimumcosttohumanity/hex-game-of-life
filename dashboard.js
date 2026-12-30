@@ -13,7 +13,6 @@ const rules={},specs=[
  ]),
  ['foothills','Sea-facing foothills',1,40,16,'×','Favours plains 1–4 steps from high ground on the side facing the outer ocean.'],
  ['reductions','Harvest per spawner',0,100,2,'','Set to 0 to disable'],
- ['reduceRadius','Harvest radius',0,74,10,' steps','Distances wrap across map edges'],
  ['target','Target per 2,500 hexes',0,200,50,''],
  ['radius','Density radius',1,74,28,' steps','Distance from each hex, wrapping across edges'],
  ['tolerance','Density tolerance',0,100,10,'%','New independent blooms require density below the lower limit.'],
@@ -24,7 +23,7 @@ const rules={},specs=[
 ]
 for(const [id,title,lo,hi,val,unit,tip] of specs){
   const group=/^(birth|loss)/.test(id)?'rates':id==='foothills'?'coast':
-    id==='reductions'||id==='reduceRadius'?'reductionControls':'controls'
+    id==='reductions'?'reductionControls':'controls'
   $(group).insertAdjacentHTML('beforeend','<label><span class="row">'+title+'<output id="'+id+'Val"></output></span><input type="range" step="'+(id==="seeds"||id==="spread"?0.1:1)+'" id="'+id+'" min="'+lo+'" max="'+hi+'" value="'+val+'"></label>'+(tip?'<div class="hint">'+tip+'</div>':''))
 }
 function read(changed){
@@ -59,31 +58,9 @@ const xy=Array.from({length:size},(_,i)=>{
   return [x,y]
 })
 function at(i){ctx.setTransform(0,1,1,0,xy[i][1],xy[i][0])}
-let until=0,outlineKey='',outlines
+let until=0
 function drawEffects(){
   if(!$('effects').checked)return
-  const key=[rules.reduceRadius,...g.sources.keys()].join(',')
-  if(key!==outlineKey){
-    outlineKey=key
-    outlines=new Path2D()
-    for(const center of g.sources.keys()){
-      const zone=new Set()
-      forEachHexRow(center,rules.reduceRadius,(base,start,end)=>{
-        for(let x=start;x<end;x++)zone.add(base+x%N)
-      })
-      for(const i of zone){
-        const [x,y]=xy[i]
-        for(let a=0;a<6;a++){
-          if(zone.has(neighbors[i][[5,1,3,2,0,4][a]]))continue
-          const u=Math.sin((a+.5)*Math.PI/3),v=Math.cos((a+.5)*Math.PI/3)
-          outlines.moveTo(y+8*v+4.62*u,x+8*u-4.62*v)
-          outlines.lineTo(y+8*v-4.62*u,x+8*u+4.62*v)
-        }
-      }
-    }
-  }
-  ctx.resetTransform()
-  ctx.strokeStyle='#ff998b';ctx.lineWidth=3;ctx.stroke(outlines)
   if(performance.now()<until){
     ctx.fillStyle='#ff564e';ctx.strokeStyle='#fff1dd';ctx.lineWidth=3
     for(const i of g.hits){at(i);ctx.fill(hex);ctx.stroke(hex)}

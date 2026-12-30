@@ -48,7 +48,7 @@ label{display:block;margin-top:18px;font-size:13px}input{width:100%;accent-color
 </div>
 <div class="sources">
 <button id="place" aria-pressed="false">Place spawners</button><span id="points"></span>
-<label style="color:#ff978f"><input type="checkbox" checked id="effects"> Harvest radius &amp; flashes</label>
+<label style="color:#ff978f"><input type="checkbox" checked id="effects"> Harvest flashes</label>
 <small id="help">Gold outlines mark radius 2. Clear keeps spawners.</small>
 </div>
 <div class="sources" id="land"><small>Allow spawners on</small></div>
@@ -72,7 +72,7 @@ label{display:block;margin-top:18px;font-size:13px}input{width:100%;accent-color
 <div id="coast"></div>
 <hr><div id="reductionControls"></div>
 <label><input type="checkbox" id="includeProtected" style="width:auto;margin:0;vertical-align:middle"> Harvest protected cells</label>
-<div class="hint">Each spawner harvests one unit from each of the closest occupied hexes within range. Ties are random.</div>
+<div class="hint">Each spawner searches the entire wrapped map, taking one unit from each of the nearest eligible hexes. Ties are random.</div>
 <div class="hint" id="reduced"></div>
 <hr><div id="controls"></div>
 <hr><div class="hint">Age counts occupied rounds. Biomass ranges from 0 to 7. At zero, the bloom disappears. Natural decay skips the two rings around spawners and their centres.</div>
