@@ -37,6 +37,13 @@ function landscape(original){
   const foothill=Uint8Array.from(land,(t,i)=>Number(t===1 && distance[i]>0 && edgeDepth(i)<inland[i]))
   return {land,border,foothill,birth:[0,.10,.08,.04],decay:[.15,.1,.12,.15],preference:15}
 }
+// Offset rows have half-step horizontal coordinates. Both periods are even.
+function hexDistance(a,b){
+  const ay=Math.floor(a/N),by=Math.floor(b/N)
+  const x=Math.abs(a%N-b%N+((ay&1)-(by&1))/2)
+  const y=Math.abs(ay-by),dy=Math.min(y,N-y)
+  return Math.max(dy,Math.min(x,N-x)+dy/2)
+}
 class Garden {
   constructor(points=[],habitat=null){
     this.habitat=habitat
@@ -49,6 +56,7 @@ class Garden {
     this.local=new Int32Array(size)
     this.cachedRadius=0
     this.sources=new Map()
+    this.teams=new Map()
     this.protected=new Set()
     this.exempt=new Set()
     for(const i of points)this.toggleSource(i)
@@ -57,6 +65,11 @@ class Garden {
   toggleSource(i){
     if(this.sources.has(i))this.sources.delete(i)
     else if(this.sources.size<4)this.sources.set(i,this.tick)
+    if(!this.sources.has(i))this.teams.delete(i)
+    else {
+      const id=[0,1,2,3].find(n=>![...this.teams.values()].some(t=>t.id===n))
+      this.teams.set(i,{id,workers:[],radius:null,history:[],total:0})
+    }
     this.protected.clear()
     this.exempt.clear()
     for(const center of this.sources.keys()){
@@ -104,40 +117,53 @@ class Garden {
   reduceAroundSources(amount,includeProtected=false){
     this.reduced=0
     this.hits=[]
-    if(!amount)return
-    for(const center of this.sources.keys()){
-      // Breadth-first rings guarantee that no farther cell wins a tie.
-      const seen=new Set([center])
-      let ring=[center],remaining=amount
-      while(ring.length && remaining){
-        const candidates=ring.filter(i=>this.cells[i] && (includeProtected || !this.protected.has(i)))
-        while(remaining && candidates.length){
-          const j=Math.floor(Math.random()*candidates.length),i=candidates[j]
-          candidates[j]=candidates[candidates.length-1]
-          candidates.pop()
-          if(--this.cells[i]===0){
-            this.ages[i]=0
-            if(!this.exempt.has(i))this.count--
-            this.cachedRadius=0
-          }
-          this.hits.push(i)
-          this.reduced++
-          remaining--
+    const sites=[]
+    if(amount && this.teams.size)for(let i=0;i<size;i++){
+      if(this.cells[i] && (includeProtected || !this.protected.has(i)))sites.push(i)
+    }
+    for(const [center,team] of this.teams){
+      const reserved=new Set()
+      team.radius=null
+      let collected=0
+      while(team.workers.length<amount)team.workers.push(center)
+      team.workers.length=amount
+      for(let w=0;w<amount;w++){
+        let pos=team.workers[w],target=-1,best=Infinity,ties=0
+        for(const i of sites){
+          if(!this.cells[i] || reserved.has(i))continue
+          const d=hexDistance(pos,i)
+          if(d<best){best=d;target=i;ties=1}
+          else if(d===best && Math.random()<1/++ties)target=i
         }
-        if(!remaining)break
-        const next=[]
-        for(const i of ring)for(const j of neighbors[i])if(!seen.has(j)){
-          seen.add(j);next.push(j)
+        if(target<0)break
+        reserved.add(target)
+        for(let moves=0;moves<6 && pos!==target;moves++){
+          const distance=hexDistance(pos,target)
+          pos=neighbors[pos].find(j=>hexDistance(j,target)<distance)
         }
-        ring=next
+        team.workers[w]=pos
+        if(pos!==target)continue
+        if(--this.cells[pos]===0){
+          this.ages[pos]=0
+          if(!this.exempt.has(pos))this.count--
+          this.cachedRadius=0
+        }
+        team.radius=Math.max(team.radius??0,hexDistance(center,pos))
+        this.hits.push(pos)
+        collected++
       }
+      team.total+=collected
+      team.history.push(collected)
+      if(team.history.length>120)team.history.shift()
+      this.reduced+=collected
     }
   }
   step({target=50,radius=28,tolerance=10,seeds=.5,spread=1.5,response=3,
-        reductions=2,includeProtected=false}={}){
+        sparseBoost=100,crowdDecay=100,reductions=2,includeProtected=false}={}){
     const cells=this.cells,h=this.habitat,local=this.measure(radius)
     const ideal=target*(1+3*radius*(radius+1))/2500
     const low=ideal*(1-tolerance/100)
+    const high=ideal*(1+tolerance/100)
     const mean=this.count*(1+3*radius*(radius+1))/size
     // Soft feedback limits map-wide drift without a hard birth quota.
     const correction=ideal?Math.exp(-response*6*(mean/ideal-1)):0
@@ -148,16 +174,17 @@ class Garden {
       if(!cells[i]){
         if(!rate || this.exempt.has(i) || local[i]>=low)continue
         const weight=h && !h.foothill[i]?1/(1+h.preference):1
-        if(Math.random()<seeds/100*weight*(1-local[i]/ideal)*Math.min(1,correction))next[i]=1
+        if(Math.random()<seeds/100*(1+sparseBoost/100)*weight*(1-local[i]/ideal)*Math.min(1,correction))next[i]=1
         continue
       }
       const factor=ideal?Math.min(4,correction*Math.exp(response*(ideal-(.55*local[i]+.45*mean))/Math.max(ideal,1))):0
       if(!this.exempt.has(i)){
         const gain=cells[i]<7 && Math.random()<rate*factor
-        const loss=!this.protected.has(i) && Math.random()<(h?h.decay[h.land[i]]:.1)
+        const pressure=local[i]>high?1+crowdDecay/100:1
+        const loss=!this.protected.has(i) && Math.random()<pressure*(h?h.decay[h.land[i]]:.1)
         next[i]=cells[i]+Number(gain)-Number(loss)
       }
-      if(rate && Math.random()<spread/100*factor){
+      if(rate && Math.random()<spread/100*factor*(local[i]<low?1+sparseBoost/100:1)){
         const open=neighbors[i].filter(j=>!cells[j] && !this.exempt.has(j) && this.fertility(j))
         if(open.length)next[open[Math.floor(Math.random()*open.length)]]=1
       }

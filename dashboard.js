@@ -12,10 +12,12 @@ const rules={},specs=[
    ['loss'+t,name+' decay',0,100,[15,10,12,15][t],'%']
  ]),
  ['foothills','Sea-facing foothills',1,40,16,'×','Favours plains 1–4 steps from high ground on the side facing the outer ocean.'],
- ['reductions','Harvest per spawner',0,100,2,'','Set to 0 to disable'],
+ ['reductions','Harvesters per spawner',0,100,2,'','Set to 0 to disable'],
  ['target','Target per 2,500 hexes',0,200,50,''],
  ['radius','Density radius',1,74,28,' steps','Distance from each hex, wrapping across edges'],
  ['tolerance','Density tolerance',0,100,10,'%','New independent blooms require density below the lower limit.'],
+ ['sparseBoost','Extra spawning below range',0,300,100,'%','Applies to new blooms and adjacent spread.'],
+ ['crowdDecay','Extra decay above range',0,300,100,'%','100% doubles the terrain decay chance.'],
  ['seeds','New bloom chance',0,10,.5,'%','Per empty foothill at zero density. Other sites receive a lower chance.'],
  ['spread','Adjacent bloom chance',0,100,1.5,'%','Per occupied hex at target density. Each success seeds one empty neighbour.'],
  ['response','Density response',0,6,3,'','Scales growth and spread with local and map-wide occupancy. Zero disables scaling.']
@@ -59,6 +61,46 @@ const xy=Array.from({length:size},(_,i)=>{
 })
 function at(i){ctx.setTransform(0,1,1,0,xy[i][1],xy[i][0])}
 let until=0
+const teamColors=['#ffad61','#61eaff','#ff82bd','#f0f875']
+const outlines=new Map()
+function harvestOutline(center,radius){
+  const cached=outlines.get(center)
+  if(cached?.radius===radius)return cached.path
+  const path=new Path2D()
+  for(let i=0;i<size;i++){
+    if(hexDistance(center,i)!==radius)continue
+    const [x,y]=xy[i]
+    for(let a=0;a<6;a++){
+      if(hexDistance(center,neighbors[i][[5,1,3,2,0,4][a]])<=radius)continue
+      const u=Math.sin((a+.5)*Math.PI/3),v=Math.cos((a+.5)*Math.PI/3)
+      path.moveTo(y+8*v+4.62*u,x+8*u-4.62*v)
+      path.lineTo(y+8*v-4.62*u,x+8*u+4.62*v)
+    }
+  }
+  outlines.set(center,{radius,path})
+  return path
+}
+function drawTeams(){
+  ctx.resetTransform()
+  for(const center of outlines.keys())if(!g.teams.has(center))outlines.delete(center)
+  for(const [center,team] of g.teams){
+    const color=teamColors[team.id]
+    if($('reach').checked && team.radius!==null){
+      ctx.strokeStyle=color;ctx.lineWidth=3
+      ctx.stroke(harvestOutline(center,team.radius))
+    }
+    ctx.fillStyle=color;ctx.strokeStyle='#080e16';ctx.lineWidth=3
+    for(const i of team.workers){
+      const [x,y]=xy[i]
+      ctx.beginPath();ctx.arc(y,x,6,0,2*Math.PI);ctx.fill();ctx.stroke()
+    }
+    const [x,y]=xy[center]
+    ctx.beginPath();ctx.arc(y,x,19,0,2*Math.PI);ctx.fill();ctx.stroke()
+    ctx.font='bold 28px Segoe UI';ctx.textAlign='center';ctx.textBaseline='middle'
+    ctx.fillStyle='#090e18';ctx.fillText(String(team.id+1),y,x)
+  }
+}
+$('reach').onchange=()=>draw()
 function drawEffects(){
   if(!$('effects').checked)return
   if(performance.now()<until){
@@ -91,17 +133,42 @@ function draw(){
     }
   }
   drawEffects()
-  for(const i of g.sources.keys()){
-    at(i)
-    ctx.lineWidth=4;ctx.strokeStyle='#ffd578';ctx.stroke(hex)
-    ctx.fillStyle='#ffd578';ctx.fillRect(-3,-3,6,6)
-  }
+  drawTeams()
   $('points').textContent=g.sources.size+' / 4'
   stats()
 }
 let g,historyData=[],running,last=0,placing=false
 const heat=$('heat').getContext('2d'),pixels=heat.createImageData(N,N)
+function harvestCharts(){
+  const root=$('harvestCharts')
+  const teams=[...g.teams.values()].sort((a,b)=>a.id-b.id)
+  const key=teams.map(t=>t.id).join(',')
+  if(root.dataset.key!==key){
+    root.dataset.key=key
+    root.replaceChildren()
+    if(!teams.length)root.textContent='Place a spawner to track its harvest.'
+    for(const team of teams){
+      const row=document.createElement('div')
+      row.innerHTML='<div class="row"><strong>Spawner '+(team.id+1)+'</strong><span></span></div><canvas width="560" height="94"></canvas><footer></footer>'
+      row.style.color=teamColors[team.id]
+      root.append(row)
+    }
+  }
+  const max=Math.max(1,rules.reductions,...teams.flatMap(t=>t.history))
+  teams.forEach((team,i)=>{
+    const row=root.children[i],canvas=row.querySelector('canvas'),c=canvas.getContext('2d')
+    row.querySelector('span').textContent=(team.history.at(-1)??0)+' this round · '+team.total+' total'
+    row.querySelector('footer').textContent='Radius '+(team.radius===null?'—':team.radius+' hexes')+' · Scale 0–'+max+' units'
+    c.clearRect(0,0,560,94)
+    c.fillStyle=teamColors[team.id]
+    team.history.forEach((n,j)=>{
+      const height=90*n/max
+      c.fillRect((120-team.history.length+j)*560/120,94-height,3.8,height)
+    })
+  })
+}
 function stats(){
+  harvestCharts()
   $('mass').textContent=g.cells.reduce((sum,b)=>sum+b,0).toLocaleString()+' biomass'
   $('reduced').textContent='Harvest last round · '+g.reduced
   const r=rules.radius,area=1+3*r*(r+1),field=g.measure(r)

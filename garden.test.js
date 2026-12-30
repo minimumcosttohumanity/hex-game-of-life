@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict')
 const vm=require('node:vm')
-const {Garden,neighbors,size,landscape}=vm.runInNewContext(require('node:fs').readFileSync(__dirname+'/garden.js','utf8')+';({Garden,neighbors,size,landscape})')
+const {Garden,neighbors,size,landscape,hexDistance}=vm.runInNewContext(require('node:fs').readFileSync(__dirname+'/garden.js','utf8')+';({Garden,neighbors,size,landscape,hexDistance})')
 for(const center of [0,149,150,22499,11325]){
   const g=new Garden()
   g.plant(center)
@@ -118,11 +118,35 @@ console.log('Model II growth, decay, age, harvest order, terrain, spread and foo
 const distant=new Garden([0])
 // The wrapped route to column 130 is shorter than the route to column 30.
 for(const i of [130,30,75*150+75])distant.plant(i)
+const team=distant.teams.get(0)
+for(let round=1;round<=3;round++){
+  distant.reduceAroundSources(1)
+  assert.equal(team.radius,null)
+  assert.equal(team.workers[0],150-round*6)
+  assert.equal(distant.count,3)
+}
 distant.reduceAroundSources(1)
 assert.deepEqual([...distant.hits],[130])
-distant.reduceAroundSources(100)
-assert.deepEqual([...distant.hits],[30,75*150+75])
+assert.equal(team.radius,20)
+assert.deepEqual([...team.history],[0,0,0,1])
+for(let i=0;i<40;i++)distant.reduceAroundSources(2)
+assert.equal(team.total,3)
 assert.equal(distant.count,0)
-distant.reduceAroundSources(100)
-assert.equal(distant.reduced,0)
-console.log('Unlimited harvest, wrapped distance and exhaustion passed')
+assert.equal(team.radius,null)
+const teams=new Garden([0,60])
+for(const i of [4,5,66,69])teams.plant(i)
+teams.reduceAroundSources(2)
+assert.equal(teams.teams.get(0).radius,5)
+assert.equal(teams.teams.get(60).radius,6)
+assert.equal(teams.teams.get(60).total,1)
+teams.reduceAroundSources(2)
+assert.equal(teams.teams.get(60).radius,9)
+assert.equal(teams.teams.get(60).total,2)
+for(const start of [0,151,22499]){
+  const distances=new Map([[start,0]])
+  for(const [i,d] of distances){
+    assert.equal(hexDistance(start,i),d)
+    for(const j of neighbors[i])if(!distances.has(j))distances.set(j,d+1)
+  }
+}
+console.log('Mobile teams, six-step limit, wrapped distances, harvest history and radii passed')
