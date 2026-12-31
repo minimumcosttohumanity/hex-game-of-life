@@ -10,7 +10,7 @@ class EmergentGarden extends SeedGarden {
     const type=this.habitat?.land[i]??1
     return (rules['spawn'+type]??spawnDefaults[type])/100
   }
-  growthChance(){return 0}
+  growthChance(i,rules){return this.fertility(i)*(rules.biomassGrowth??10)/100}
   decayChance(i,rules){return (rules.expiredDecay??10)/100}
   step(rules={}){
     this.waterEnabled=rules.spawn0>0

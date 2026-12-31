@@ -31,11 +31,12 @@ Every eligible empty hex gets a seed draw based on its terrain. There is **no ta
 | --- | --- | --- |
 | Water / plain / hills / mountain seeds | 0% / 0.06% / 0.03% / 0.01% | Independent probability per empty hex, from 0% to 100%. Enter 0.06 for 0.06%. |
 | Seed lifetime | 14 turns | Each new seed gets 1–100 full turns after birth. Existing seeds retain their expiry. |
-| Patch spread | 12% | Each active patch hex rolls to colonise a neighbour. |
+| Neighbour spread | 12% | Each active patch hex rolls to colonise one empty neighbour with one unit. |
+| Biomass growth | 10% | Each active hex independently rolls to add one unit to itself, up to seven. |
 | Post-expiry decay | 10% | Each unprotected hex in an expired patch rolls to lose one biomass each turn. |
 | Heatmap radius | 28 steps | Compare local occupancy with the observed map mean, using a ±10% colour band. |
 
-Natural patch cells hold a single unit. There is no separate biomass growth roll. Fixed spawners can still accumulate up to seven. A zero land seed rate disables spontaneous seeding there, but still allows incoming spread and hand planting. Zero water seeding also blocks spread, planting and pulses on water.
+Spread and growth can both succeed in the same turn. Set biomass growth to 0% for single-unit patches, or neighbour spread to 0% to grow only in place. After expiry, each successful decay roll removes one unit. A zero land seed rate disables spontaneous seeding there, but still allows incoming spread and hand planting. Zero water seeding also blocks spread, planting and pulses on water.
 
 ## Model II — continuous growth
 
@@ -83,6 +84,8 @@ Foothills are ocean-facing plains 1–4 steps from a connected range of at least
 - **Wave amplitude** defaults to 20%. The target at generation g is mean × (1 + amplitude × sin(2πg/14)), where amplitude is a fraction. Set it to 0% for a constant target.
 - **Density radius** defaults to 28 and ranges from 1 to 74. Each hex samples a wrapped neighbourhood of 1 + 3r(r + 1) hexes. The target is scaled to that area.
 - **Density tolerance** defaults to ±10%. In Model II it sets the thresholds for extra spawning and decay. In Model III it changes heatmap colours only.
+
+The [terrain preview](terrain-model1.png) shows the shared map before seeding. The generator uses the scanned terrain proportions and smooths separate water, elevation and ridge fields to approximate the size of continuous regions. All positions are synthetic.
 
 ## Read the dashboard
 

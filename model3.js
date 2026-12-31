@@ -46,7 +46,7 @@ class SeedGarden extends Garden {
       const seed=this.parents[i]
       if(seed && turn<=seed.expires){
         const rate=this.fertility(i)
-        if(next[i]<7 && Math.random()<this.growthChance(i))next[i]++
+        if(next[i]<7 && Math.random()<this.growthChance(i,rules))next[i]++
         if(rate && Math.random()<spread/100){
           const open=neighbors[i].filter(j=>!this.cells[j] && !next[j] &&
             !this.active.has(j) && !this.exempt.has(j) && this.fertility(j))

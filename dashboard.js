@@ -8,7 +8,7 @@ $('model').onchange=()=>{location.search='?model='+$('model').value}
 document.title='Hexbloom • Model '+'I'.repeat(Number(model))
 $('seedPanel').hidden=!patches
 if(modelI){
-  $('seedHint').textContent='Each natural bloom holds one unit. Descendants share the original seed’s expiry. Density is measured only.'
+  $('seedHint').textContent='Growth and spread roll independently each turn. Descendants share the original seed’s expiry. Density is measured only.'
   $('terrainHint').textContent='Seed chances apply per empty hex each round. Zero water chance also blocks spread into water.'
   $('chartHint').textContent='Observed occupancy · Last 120 generations'
   $('heatKey').innerHTML=$('heatKey').innerHTML.replace('Below range','Below mean').replace('In range','Near mean').replace('Above range','Above mean')
@@ -24,8 +24,9 @@ const names=['Water','Plain','Hills','Mountains']
 const rules={},specs=modelI?[
  ...names.map((name,t)=>['spawn'+t,name+' seeds',0,100,spawnDefaults[t],'%']),
  ['lifetime','Seed lifetime',1,100,14,' turns','Applies to new seeds.'],
- ['spread','Patch spread',0,100,12,'%','Chance per active hex to colonise one free neighbour each round.'],
- ['expiredDecay','Post-expiry decay',0,100,10,'%','Chance per hex each round after its seed expires.'],
+ ['spread','Neighbour spread',0,100,12,'%','Chance to start a neighbour at one biomass.'],
+ ['biomassGrowth','Biomass growth',0,100,10,'%','Chance to add one biomass on the same active hex, up to seven.'],
+ ['expiredDecay','Post-expiry decay',0,100,10,'%','Chance to lose one biomass per hex each round after expiry.'],
  ['reductions','Harvesters per spawner',0,100,2,'','Set to 0 to disable'],
  ['radius','Heatmap radius',1,74,28,' steps','Changes the view only. Colours compare with the current mean ±10%.']
 ]:[
@@ -55,7 +56,7 @@ const rules={},specs=modelI?[
 ]
 for(const [id,title,lo,hi,val,unit,tip] of specs){
   const group=id.startsWith('spawn')?'seedControls':/^(birth|loss)/.test(id)?'rates':id==='foothills'?'coast':
-    id==='reductions'?'reductionControls':patches && ['lifetime','seeds','spread','decayScale','expiredDecay'].includes(id)?'seedControls':'controls'
+    id==='reductions'?'reductionControls':patches && ['lifetime','seeds','spread','biomassGrowth','decayScale','expiredDecay'].includes(id)?'seedControls':'controls'
   if(id.startsWith('spawn')){
     $(group).insertAdjacentHTML('beforeend',`<label class="row">${title}<span><input type="number" min="0" max="100" step="0.01" id="${id}" value="${val}"> %</span></label>`)
     continue
