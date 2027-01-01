@@ -42,20 +42,40 @@ label{display:block;margin-top:18px;font-size:13px}input{width:100%;accent-color
 .sources label{margin:0;cursor:pointer}.sources input{width:auto;margin:0;vertical-align:middle}.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 4px}
 </style>
 <header><div class="brand"><svg id="logo" width="34" height="38" viewBox="-20 -20 40 40"></svg>Hexbloom <select id="model" aria-label="Simulation model"><option value="1">Model I</option><option value="2">Model II</option><option value="3">Model III</option></select></div><div><span id="status">● Running</span><small>Generation </small><span id="gen"></span></div></header>
+<nav id="views" aria-label="Dashboard views">
+<button aria-pressed="true">Simulation</button>
+<button aria-pressed="false" data-page="model-i-guide.html">Model I guide</button>
+<button aria-pressed="false" data-page="model-i-spec.html">Server specification</button>
+</nav>
+<style>
+#views{display:flex;flex-wrap:wrap;gap:6px;max-width:1320px;margin:0 auto 14px;padding:0 3vw}
+#views button[aria-pressed=true]{background:var(--mint);color:#091421}
+#reading{max-width:1050px;margin:auto;padding:0 3vw}
+#reading a{color:var(--mint)}
+#reading iframe{display:block;margin-top:10px;border:1px solid var(--line);border-radius:14px;width:100%;height:calc(100dvh - 192px);min-height:420px}
+main[hidden],#reading iframe[hidden]{display:none}
+</style>
+<div id="reading" hidden><a target="_blank" rel="noopener">Open standalone document ↗</a>
+<iframe title="Model I guide" src="model-i-guide.html" hidden></iframe>
+<iframe title="Model I server specification" src="model-i-spec.html" hidden></iframe></div>
 <main>
 <article>
 <div class="tools">
 <button id="play"></button><button id="step">▸│ Step</button><button id="reset">↻ Restart</button><button id="clear">Clear</button>
+<button id="saveSettings">Save TOML</button>
+<button id="loadSettings" title="Start a fresh paused run from a settings file">Load TOML</button>
+<input id="settingsFile" type="file" accept=".toml" hidden>
 <select id="speed" aria-label="Generations per second"><option value="1">1 gen/s</option><option value="3">3 gen/s</option><option selected value="6">6 gen/s</option><option value="12">12 gen/s</option><option value="24">24 gen/s</option></select>
 </div>
+<div role="status" id="fileStatus" class="hint" style="margin:0 17px 10px" hidden></div>
 <div class="sources">
-<button id="place" aria-pressed="false">Place spawners</button><span id="points"></span>
-<label><input type="checkbox" checked id="reach"> Harvest radii</label>
+<button id="place" aria-pressed="false">Place CLAN HALLS</button><span id="points"></span>
+<label><input type="checkbox" checked id="reach"> Max harvest radii</label>
 <label style="color:#eee875"><input type="checkbox" id="showFoothills"> Show foothills</label>
 <label style="color:#ff978f"><input type="checkbox" checked id="effects"> Harvest flashes</label>
-<small id="help">Gold outlines mark radius 2. Clear keeps spawners.</small>
+<small id="help">Gold outlines mark radius 2. Clear keeps CLAN HALLS.</small>
 </div>
-<div class="sources" id="land"><small>Allow spawners on</small></div>
+<div class="sources" id="land"><small>Allow CLAN HALLS on</small></div>
 <div class="field"><canvas id="map" width="2090" height="2408" aria-label="150 by 150 hexagonal garden"></canvas></div>
 <div class="legend"><span>Empty</span><div id="key"></div><span>Full biomass</span><span>150 × 150 · Drag to plant</span></div>
 </article>
@@ -75,12 +95,16 @@ label{display:block;margin-top:18px;font-size:13px}input{width:100%;accent-color
 <div class="row" style="margin-top:12px;gap:14px">
 <canvas width="150" height="150" id="heat" style="width:50%;height:auto" aria-label="Local density across the map"></canvas>
 <div class="hint" id="heatKey"><span style="color:#82aaff">● Below range</span><br><span style="color:#72ebca">● In range</span><br><span style="color:#ffb569">● Above range</span><br><br><span id="variation"></span></div></div>
-<div class="hint">Each hex samples a wrapped neighbourhood. Counts exclude spawners and their six neighbours.</div></section>
+<div class="hint">Local values per 2,500 land hexes. Dark blue water is excluded. CLAN HALL cores contribute zero.</div></section>
 <section><h2>Biomass harvested</h2>
 <div class="hint">Units per round · Last 120 rounds</div>
 <div class="hint" id="harvestCharts"></div>
-<hr><div id="reductionControls"></div>
-<div class="hint">Teams coordinate distinct targets. Harvesters can pass through each other but must finish on separate hexes. Idle workers spread out. Each has 6 movement points and stays within 20 hexes of home. Plains cost 1, hills 2 and mountains 3. Water blocks movement.</div>
+<label id="ringControl"><input type="checkbox" id="depositRing" style="width:auto;margin:0;vertical-align:middle"> Guarantee radius-1 land deposits</label>
+<div class="hint" id="ringHint">Adds one unit to the centre and each land neighbour after decay, skipping water. Harvesting follows. Each hex holds up to 7.</div>
+<hr><label><input type="checkbox" id="migration" style="width:auto;margin:0;vertical-align:middle"> Allow CLAN HALL migration</label>
+<div class="hint">Below 75% yield, the hall moves toward denser harvestable biomass. Yield is units collected this round divided by assigned Breeders.</div>
+<div id="reductionControls"></div>
+<div class="hint">Teams coordinate distinct targets. Breeders can pass through each other but must finish on separate hexes. Idle workers spread out. CLAN HALLS keep at least 15 hexes apart. Breeders may detour outside the radius but only harvest inside it. Breeders outside a moved hall’s radius travel back before harvesting. Plains cost 1, hills 2 and mountains 3. Water blocks movement.</div>
 <label><input type="checkbox" id="includeProtected" style="width:auto;margin:0;vertical-align:middle"> Harvest protected cells</label>
 <div class="hint" id="reduced"></div></section>
 <section><div class="row"><h2>Growth rules</h2><button id="defaults">Restore defaults</button></div>
@@ -89,9 +113,27 @@ label{display:block;margin-top:18px;font-size:13px}input{width:100%;accent-color
 <div id="terrainHint" class="hint">Growth adds one biomass at the listed chance at target density. Decay independently removes one. A zero growth setting blocks new blooms and pulses.</div>
 <div id="coast"></div>
 <hr><div id="controls"></div>
-<hr><div class="hint">Age counts occupied rounds. Biomass ranges from 0 to 7. At zero, the bloom disappears. Natural decay skips the two rings around spawners and their centres.</div>
+<hr><div class="hint">Age counts occupied rounds. Biomass ranges from 0 to 7. At zero, the bloom disappears. The gold zone prevents natural decay except for Model I permanent patches.</div>
 </section>
 </aside></main>
 <script src="garden.js"></script>
-<script src="model3.js"></script><script src="model1.js"></script><script src="terrain.js"></script><script src="dashboard.js"></script>
+<script src="model3.js"></script><script src="model1.js"></script><script src="terrain.js"></script><script src="dashboard.js"></script><script src="settings.js"></script>
+<script>
+{
+  const views=document.querySelectorAll('#views button')
+  const reading=document.getElementById('reading')
+  let resume=false
+  for(const view of views)view.onclick=()=>{
+    if(view.getAttribute('aria-pressed')==='true')return
+    const page=view.dataset.page
+    if(reading.hidden){resume=running;run(false)}
+    for(const button of views)button.setAttribute('aria-pressed',String(button===view))
+    document.querySelector('main').hidden=!!page
+    reading.hidden=!page
+    for(const frame of reading.querySelectorAll('iframe'))frame.hidden=frame.getAttribute('src')!==page
+    if(page)reading.querySelector('a').href=page
+    else if(resume)run(true)
+  }
+}
+</script>
 </html>

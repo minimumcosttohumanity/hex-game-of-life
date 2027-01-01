@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Model I · Tartarus bloom specification</title>
+<style>
+body{background:#111927;color:#d5dfec;font:17px/1.62 system-ui;margin:auto;max-width:780px;padding:32px 5% 80px}h1,h2{color:#fff;line-height:1.2}h1{font-size:clamp(30px,5vw,44px);margin:.35em 0}h2{margin:1.6em 0 .5em;font-size:24px}small,b,code{color:#84edd0}small{letter-spacing:.13em;font-weight:bold}figure,pre{background:#0a1220;border-radius:14px;margin:22px 0;padding:16px}svg{width:100%;display:block;font:16px system-ui;fill:#edf3ff}figcaption{color:#a9bed3;font-size:15px;margin-top:12px}pre{white-space:pre-wrap;font:15px/1.6 monospace}table{border-collapse:collapse;width:100%;font-size:15px}td,th{border-bottom:1px solid #415069;text-align:left;padding:9px 4px;vertical-align:top}li{margin-bottom:10px}code,td{overflow-wrap:anywhere}@media print{body,h1,h2,b,small,code,figcaption{color:black;background:white}figure,pre,tr{break-inside:avoid}pre{background:white}svg{background:#101928;print-color-adjust:exact}}
+</style><body><small>HEXBLOOM &nbsp; / &nbsp; MODEL I</small>
+<h1>Tartarus bloom specification</h1>
+<p>Implement one synchronous bloom update per Tartarus world turn. This contract defines the simulation independently of the server’s storage, clock and networking. The host supplies terrain, hall positions and any harvest actions. No client or dashboard is required.</p>
+<h2>1 · World and state</h2>
+<p>Use a 150 × 150 grid for dashboard parity. Index by row then column, starting at zero. Both axes wrap. For row y, let k = y mod 2. Neighbour offsets (column, row) in order are</p>
+<pre>(−1,0) (1,0) (k−1,−1) (k,−1) (k−1,1) (k,1)</pre>
+<p>Distance is the shortest number of neighbour steps ignoring terrain, including across seams. A disk includes its centre and all sites at distance ≤ radius. Water blocks occupancy and travel. It does not block density measurements. If adapting to a smaller world, count each site in a disk once and use even row counts for this wrapping scheme.</p>
+<ul><li><b>World</b> — completed turn t, initially zero, terrain per site (0 water, 1 plain, 2 hill, 3 mountain), unique seed ID allocator and active origin index.</li>
+<li><b>Site</b> — integer biomass B from 0 to 7, initially zero, and nullable parent seed ID. Age is optional telemetry and never controls evolution.</li>
+<li><b>Seed</b> — unique ID, origin, birth turn and inclusive last active turn. Store permanent expiry as a distinct sentinel. All descendants reference the same record. Keep expired records while referenced. A later seed at the same coordinate gets a new ID.</li></ul>
+<h2>2 · Configuration</h2>
+<p>Read settings once at the turn boundary. Reject values outside these ranges. Percentages use 0–100 and must be divided by 100 exactly once. Terrain rates are per empty site per turn.</p>
+<table><tr><th>Key</th><th>Default</th><th>Domain</th></tr>
+<tr><td>spawn1 / spawn2 / spawn3</td><td>0.05 / 0.05 / 0.05%</td><td>0–100% each</td></tr>
+<tr><td>biomassTarget</td><td>50</td><td>1–2500 units per 2500 land sites</td></tr>
+<tr><td>radius</td><td>30</td><td>1–74 steps</td></tr>
+<tr><td>lifetime</td><td>100</td><td>1–100 turns</td></tr>
+<tr><td>spread</td><td>12%</td><td>0–100%</td></tr>
+<tr><td>distanceFactor</td><td>40%</td><td>0–100%</td></tr>
+<tr><td>biomassGrowth</td><td>40%</td><td>0–100%</td></tr>
+<tr><td>expiredDecay</td><td>0%</td><td>0–100%</td></tr>
+<tr><td>depositRing</td><td>true</td><td>Boolean</td></tr></table>
+<p>Water has a fixed zero seed rate. Zeroing a land rate suppresses spontaneous starts only. There is no foothill multiplier, seasonal wave or terrain modifier for local growth, spread or decay. Lifetime changes apply only to future seeds.</p>
+<h2>3 · Snapshot and probabilities</h2>
+<p>Let u = t + 1. Freeze B, parent references, active origins and hall positions. Copy B into output W. Build the union C of radius-one hall disks and P of radius-two hall disks. For each site i measure its own radius disk using the frozen state.</p>
+<pre>L = count of land sites in disk, including core land
+M = sum of B over land in disk outside C
+r = 0 if L = 0, otherwise 2500 × M / (L × biomassTarget)
+seed(i) = terrainRate(i) × (1 − min(1,r))
+loss(i) = min(1, expiredDecay × max(0,r − 1))</pre>
+<p>Use normalized probabilities above and below. A roll succeeds if an independent uniform draw in [0,1) is strictly less than the probability. No rounding of density. Use the same totals over the entire map for reporting units per 2,500 land sites, returning zero for no land.</p>
+<h2>4 · Mandatory pass order</h2>
+<ol><li><b>Existing patches.</b> Visit sites in ascending index order. Skip empty sites unless they are active origins. Resolve the parent by ID. If u exceeds its expiry, roll loss once outside P, subtract one on success, then continue to the next site. Expired sites never grow or spread.</li>
+<li><b>For each active site in that same pass</b>, roll biomassGrowth if W &lt; 7, except at an empty hall centre. Success adds one. Independently roll spread even when full or when the origin is empty. On success list neighbouring land with B = W = 0 and no active origin. If the list is nonempty choose one j uniformly. Accept with probability <code>distanceFactor ^ distance(parent.origin, j)</code>. On success write W[j] = 1 and assign the same parent ID. No retry. Earlier writes reserve destinations. Children cannot act this turn.</li>
+<li><b>Independent starts.</b> Scan again in ascending order. For each land site empty in both B and W without an active origin, roll seed(i). Success writes one unit and creates an active parent at i with birth u and expiry u + lifetime. An explicit manual planting between turns may bypass this roll on empty unseeded land, using birth t.</li>
+<li><b>Hall deposits and loss.</b> With depositRing off, add one at each hall first. Scan every positive W with a permanent parent, including fresh spread and deposits, and roll loss once even in P. Success subtracts one. With depositRing on, skip the initial centre addition and instead add one after this loss pass to each land site in C. Empty recipients without an active origin inherit the hall parent. Preserve other parent IDs. Cap each addition at seven.</li>
+<li><b>Publish to gameplay.</b> Force water to zero. Apply harvest to W, then hall migration, then remove active index entries expiring at or before u. Clear parents on empty sites except active origins. Commit W, parents, seeds, halls and turn u together.</li></ol>
+<h2>5 · Game integration</h2>
+<p>The dashboard starts paused at 24 turns per second with halls at zero-based display coordinates [column,row] [102,120], [108,91], [137,103], [19,58]. Convert each pair [a,b] to array index 150a + b because the display transposes the grid. All land types allow placement. With no halls or harvest events, run the same passes with empty C and P. For dashboard parity allow up to four land halls, separated by at least 15 wrapped steps throughout placement and travel. Register a permanent seed at each centre, replacing its parent reference. On removal or movement expire the old hall record at the completed turn, leave biomass in place and register a new permanent seed at any destination. Recompute C and P after changes.</p>
+<p>Each arriving Breeder takes one available unit without changing seed expiry. Validate positive stock, unique endpoints, distance from home ≤ harvestRadius (15) and exclusion from P unless includeProtected is true (default true). Default reductions is ten Breeders per hall. Routes may cross each other and leave the radius. Terrain entry costs are 1/2/3 for plain/hill/mountain. Water is impassable. Default breederSpeed is eight points.</p>
+<p>Optional migration defaults on. With a nonzero team and collected units divided by team size below 0.75, route toward a reachable site with higher remaining harvestable biomass per land hex in a six-step disk. Maximize this ratio, preferring cheaper routes on ties. Spend up to hallSpeed (6) points. Exclude sites within 14 steps of another hall throughout. Process halls sequentially using updated positions.</p>
+<p><b>Recommended server boundary.</b> Let the game own movement and submit validated arrivals during pass 5. Persist the turn ID and random generator state with the update to prevent duplicate harvests on retries. Return changed site values, seed creation and expiry events, harvest totals and hall moves. Invalidate cached density after any stock or hall change. These are integration recommendations, independent of the dashboard’s random generator.</p>
+<h2>6 · Acceptance fixtures</h2>
+<p>Use open land, no halls and all unrelated probabilities zero unless specified. Inject fixed draws for probability boundaries.</p>
+<table><tr><th>Setup</th><th>Required result</th></tr>
+<tr><td>Seed at turn 0, lifetime 2, growth and spread 100%, retention 100%</td><td>After turns 1, 2, 3 the occupied counts are 2, 4, 4 and totals are 3, 7, 7. All share one ID.</td></tr>
+<tr><td>Target 50, L = 100, M = 1, plain rate 0.06%</td><td>Seed chance 0.0003. Draw 0.00029 succeeds. Draw 0.0003 fails.</td></tr>
+<tr><td>Same window, M = 2 then 4, base decay 10%</td><td>At two both rates vanish. At four seed is zero and eligible loss is 10%. Active ordinary patches remain immune.</td></tr>
+<tr><td>Two active parents have one shared opening, all spread rolls succeed</td><td>Lower index claims it with one unit. No second parent or spontaneous seed.</td></tr>
+<tr><td>Retention 50%, destination two steps from origin</td><td>After passing spread, acceptance is 25%. At 12% spread the combined chance with one opening is 3%.</td></tr>
+<tr><td>Harvest active ordinary origin to zero, growth 100%</td><td>Origin regrows next active turn. An emptied non-origin cannot do this.</td></tr>
+<tr><td>Radius one at a hall with two water neighbours, ring on, initially empty</td><td>Five units before harvest. Local M = 0 and L = 5 next turn. Water remains zero.</td></tr>
+<tr><td>One empty hall, ring off, loss forced to 100% by surrounding surplus</td><td>Centre ends at zero before harvest. Ring mode instead leaves one on each empty core land site.</td></tr>
+<tr><td>Only available neighbour across column seam, retention 100%, spread 100%</td><td>Column 0 reaches 149 in one step. Replacing that neighbour with water prevents spread.</td></tr></table></body></html>

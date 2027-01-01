@@ -18,7 +18,7 @@ for(const center of [0,149,150,22499,11325]){
     }
   }
 }
-const g=new Garden([0,1,150,22499])
+const g=new Garden([0,15,2250,2265])
 const rules={target:50,seeds:18,min:1,max:3,spread:0,vigor:1}
 for(let i=0;i<450;i++)g.plant(i)
 for(let t=0;t<120;t++){
@@ -49,7 +49,7 @@ h.reduceAroundSources(100,true)
 assert.equal(h.reduced,5)
 assert.ok(h.teams.get(0).workers.length>=5)
 assert.equal(h.count,1)
-const overlap=new Garden([0,1])
+const overlap=new Garden([0,15])
 overlap.plant(0)
 overlap.reduceAroundSources(100,true)
 assert.equal(overlap.reduced,1)
@@ -198,16 +198,23 @@ blocked.plant(3) // water biomass is inaccessible even when growth is enabled
 blocked.reduceAroundSources(1)
 assert.equal(blocked.reduced,0)
 assert.equal(blocked.teams.get(0).workers[0],0)
-// The only land bridge between these two boundary sites goes out to radius 21.
+// The only land bridge between these two boundary sites goes beyond radius 20.
 const bridge=corridor()
 bridge.habitat.land.fill(1,1,22)
-for(const i of [170,321,320,470,619])bridge.habitat.land[i]=1
+for(const i of [170,321,320,470,620,619])bridge.habitat.land[i]=1
 assert.equal(hexDistance(0,619),21)
 bridge.habitat.land[618]=1
 bridge.plant(618)
 assert.equal(hexDistance(0,618),20)
-for(let t=0;t<6;t++)bridge.reduceAroundSources(1)
-assert.equal(bridge.teams.get(0).workers[0],0)
+bridge.plant(619)
+let outside=false
+for(let t=0;t<30;t++){
+  bridge.reduceAroundSources(1,false,20,1)
+  if(hexDistance(0,bridge.teams.get(0).workers[0])>20)outside=true
+  assert.equal(bridge.cells[619],1)
+}
+assert.ok(outside)
+assert.equal(bridge.cells[618],0)
 console.log('Terrain costs, route choice, water barriers and home radius passed')
 
 const lane=corridor()
@@ -218,17 +225,17 @@ lane.reduceAroundSources(2)
 assert.deepEqual([...lane.teams.get(0).workers],[6,5])
 assert.equal(lane.reduced,0)
 
-const contested=new Garden([0,10])
+const contested=new Garden([0,15])
 contested.plant(5)
 contested.cells[5]=4
 contested.reduceAroundSources(3)
 assert.equal(contested.cells[5],3)
-assert.equal(contested.teams.get(10).workers.length,3)
-contested.plant(7)
+assert.equal(contested.teams.get(15).workers.length,3)
+contested.plant(9)
 contested.reduceAroundSources(3)
-assert.equal(contested.cells[7],0)
+assert.equal(contested.cells[9],0)
 
-const crowded=new Garden([0,1,149,150])
+const crowded=new Garden([0,15,135,2250])
 for(let round=0;round<50;round++){
   for(let i=3;i<18;i++)crowded.plant(i)
   crowded.reduceAroundSources(1+round%6)
@@ -237,13 +244,14 @@ for(let round=0;round<50;round++){
 }
 // The flexible worker can reach both sites. Leave the nearer one for
 // the worker at 10, who cannot reach the other one this round.
-const coordinated=new Garden([0,10])
+const coordinated=new Garden([0,15])
+coordinated.teams.get(15).workers=[10]
 coordinated.plant(4)
 coordinated.plant(145)
 coordinated.reduceAroundSources(1)
 assert.equal(coordinated.reduced,2)
 assert.equal(coordinated.teams.get(0).workers[0],145)
-assert.equal(coordinated.teams.get(10).workers[0],4)
+assert.equal(coordinated.teams.get(15).workers[0],4)
 const idle=new Garden([0])
 idle.reduceAroundSources(6)
 const deployed=idle.teams.get(0).workers
@@ -294,3 +302,31 @@ for(let round=0;round<12;round++){
   assert.equal(dense.reduced,amount)
 }
 console.log('Transit, coordinated handoffs and crowded deployment passed')
+const limitedTeam=new Garden([0])
+limitedTeam.plant(145)
+limitedTeam.reduceAroundSources(1,false,4)
+assert.equal(limitedTeam.reduced,0)
+limitedTeam.reduceAroundSources(1,false,5)
+assert.equal(limitedTeam.reduced,1)
+limitedTeam.reduceAroundSources(1,false,2)
+assert.ok(limitedTeam.teams.get(0).workers.every(i=>hexDistance(i,0)<=2))
+limitedTeam.plant(25)
+for(let t=0;t<6;t++)limitedTeam.reduceAroundSources(1,false,25)
+assert.equal(limitedTeam.cells[25],0)
+console.log('Adjustable harvest range and redeployment passed')
+for(const r of [1,5,28,74]){
+  shore.measure(r)
+  for(const start of [0,coast,22499,12345]){
+    const seen=new Set([start])
+    let ring=[start]
+    for(let d=0;d<r;d++){
+      const next=[]
+      for(const i of ring)for(const j of neighbors[i]){
+        if(!seen.has(j)){seen.add(j);next.push(j)}
+      }
+      ring=next
+    }
+    assert.equal(shore.localLand[start],[...seen].filter(i=>habitat.land[i]!==0).length)
+  }
+}
+console.log('Land windows match wrapped neighbour search')

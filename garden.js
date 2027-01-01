@@ -69,10 +69,14 @@ function hexDistance(a,b){
   const y=Math.abs(ay-by),dy=Math.min(y,N-y)
   return Math.max(dy,Math.min(x,N-x)+dy/2)
 }
-const movementBudget=6,homeRadius=20
+const hallSpacing=15
+function hallClearance(site,halls,ignore=-1){
+  for(const other of halls)if(other!==ignore && hexDistance(site,other)<hallSpacing)return false
+  return true
+}
 // Visit free land in movement-cost order. New workers start off-board
 // at home, so they can enter a free neighbour even when home is busy.
-function routes(start,center,land,visit,limit=Infinity){
+function routes(start,land,visit,limit=Infinity,canEnter=null){
   if(land && !land[start])return
   const buckets=[[start]],parent=new Map([[start,start]])
   for(let cost=0;cost<buckets.length && cost<=limit;cost++){
@@ -81,7 +85,7 @@ function routes(start,center,land,visit,limit=Infinity){
     if(visit(ring,cost,parent))return
     if(cost===limit)continue
     for(const i of ring)for(const j of neighbors[i]){
-      if(parent.has(j) || hexDistance(center,j)>homeRadius)continue
+      if(parent.has(j) || (canEnter && !canEnter(j)))continue
       const entry=land?land[j]:1
       if(!entry)continue
       const total=cost+entry
@@ -122,6 +126,8 @@ function densityTarget(generation,{target=50,amplitude=20}={}){
 class Garden {
   constructor(points=[],habitat=null){
     this.habitat=habitat
+    this.landCount=habitat?habitat.land.reduce((n,t)=>n+Number(t!==0),0):size
+    this.localLand=new Int32Array(size)
     this.cells=new Uint8Array(size)
     this.ages=new Uint32Array(size)
     this.tick=0
@@ -138,13 +144,17 @@ class Garden {
   }
 
   toggleSource(i){
+    if(!this.isLand(i))return
     if(this.sources.has(i))this.sources.delete(i)
-    else if(this.sources.size<4)this.sources.set(i,this.tick)
+    else if(this.sources.size<4 && hallClearance(i,this.sources.keys()))this.sources.set(i,this.tick)
     if(!this.sources.has(i))this.teams.delete(i)
     else {
       const id=[0,1,2,3].find(n=>![...this.teams.values()].some(t=>t.id===n))
       this.teams.set(i,{id,workers:[],radius:null,history:[],total:0})
     }
+    this.refreshZones()
+  }
+  refreshZones(){
     this.protected.clear()
     this.exempt.clear()
     for(const center of this.sources.keys()){
@@ -159,7 +169,10 @@ class Garden {
     this.cells.forEach((v,j)=>{if(v && !this.exempt.has(j))this.count++})
     this.cachedRadius=0
   }
+  isLand(i){return this.habitat?.land[i]!==0}
+  per2500(total){return this.landCount?total*2500/this.landCount:0}
   fertility(i){
+    if(!this.isLand(i))return 0
     const h=this.habitat
     return h?h.birth[h.land[i]]:.12
   }
@@ -169,18 +182,44 @@ class Garden {
     if(!this.exempt.has(i))this.count++
     this.cachedRadius=0
   }
+  densityWeight(i){return 1}
+  // Terrain is fixed for the run. Cache the exact land area for every
+  // wrapped window, counting water with the same geometry as biomass.
+  measureLand(radius){
+    if(this.landRadius===radius)return
+    const field=this.localLand
+    field.fill(0)
+    for(let i=0;i<size;i++)if(!this.isLand(i)){
+      forEachHexRow(i,radius,(base,start,end)=>{
+        field[base+start]++
+        if(end>N)field[base]++
+        if(end!==N)field[base+end%N]--
+      })
+    }
+    const area=1+3*radius*(radius+1)
+    for(let row=0;row<size;row+=N){
+      let water=0
+      for(let i=row;i<row+N;i++){
+        water+=field[i]
+        field[i]=area-water
+      }
+    }
+    this.landRadius=radius
+  }
   measure(radius){
+    this.measureLand(radius)
     if(this.cachedRadius===radius)return this.local
     // Each counted cell contributes to every centre within hex distance r.
     // Mark wrapped row intervals, then take one prefix sum per row.
     const field=this.local
     field.fill(0)
     for(let i=0;i<size;i++){
-      if(!this.cells[i] || this.exempt.has(i))continue
+      if(!this.cells[i] || this.exempt.has(i) || !this.isLand(i))continue
+      const weight=this.densityWeight(i)
       forEachHexRow(i,radius,(base,start,end)=>{
-        field[base+start]++
-        if(end>N)field[base]++
-        if(end!==N)field[base+end%N]--
+        field[base+start]+=weight
+        if(end>N)field[base]+=weight
+        if(end!==N)field[base+end%N]-=weight
       })
     }
     for(let row=0;row<size;row+=N){
@@ -189,7 +228,14 @@ class Garden {
     this.cachedRadius=radius
     return field
   }
-  reduceAroundSources(amount,includeProtected=false){
+  trimWorkers(radius){
+    for(const [center,team] of this.teams){
+      team.workers=team.workers.filter(i=>hexDistance(center,i)<=radius)
+    }
+  }
+  reduceAroundSources(amount,includeProtected=false,harvestRadius=20,movementBudget=6){
+    if(this.lastRadius>harvestRadius)this.trimWorkers(harvestRadius)
+    this.lastRadius=harvestRadius
     this.reduced=0
     this.hits=[]
     // Occupancy restricts destinations only. Workers may pass through each other.
@@ -203,15 +249,24 @@ class Garden {
     for(const [center,team] of this.teams){
       team.radius=null
       team.collected=0
+      // The radius limits targets, not the land routes between them.
+      const sites=new Set()
+      if(amount)forEachHexRow(center,harvestRadius,(base,start,end)=>{
+        for(let x=start;x<end;x++){
+          const i=base+x%N
+          if(eligible(i))sites.add(i)
+        }
+      })
       for(let w=0;w<amount;w++){
         const fresh=w>=team.workers.length,start=fresh?center:team.workers[w]
+        const returning=hexDistance(start,center)>harvestRadius
         const choices=[]
-        routes(start,center,land,ring=>{
-          for(const i of ring)if(eligible(i)){
+        routes(start,land,ring=>{
+          for(const i of ring)if(sites.has(i)){
             choices.push(i)
           }
         },movementBudget)
-        workers.push({team,center,w,start,fresh,choices})
+        workers.push({team,center,w,start,fresh,choices,returning,sites})
       }
     }
     // Give every incumbent on biomass its own site first. Matching can
@@ -226,15 +281,18 @@ class Garden {
     // Lock in this round's matched harvests before planning longer trips.
     workers.sort((a,b)=>Number(b.target!=null)-Number(a.target!=null))
     for(const worker of workers){
-      const {team,center,start,fresh,w}=worker
+      const {team,center,start,fresh,w,returning,sites}=worker
       if(!fresh && worker.target==null)occupied.delete(start)
       let target=worker.target??null,pos=target
       const open=[]
-      if(target===null)routes(start,center,land,(ring,cost,parent)=>{
+      let returnStop=null
+      const pursue=target===null && [...sites].some(i=>!reserved.has(i))
+      if(target===null)routes(start,land,(ring,cost,parent)=>{
         for(const i of ring){
-          if(occupied.has(i))continue
+          if(occupied.has(i) || hexDistance(i,center)>harvestRadius)continue
           if(cost<=movementBudget)open.push(i)
-          if(!eligible(i) || reserved.has(i))continue
+          const harvest=sites.has(i) && !reserved.has(i)
+          if(!harvest && (!returning || returnStop!==null))continue
           // Walk the cheapest path back to the farthest legal stop.
           // If it is occupied, stop earlier or try another destination.
           let stop=i,spent=cost
@@ -243,11 +301,17 @@ class Garden {
             stop=parent.get(stop)
           }
           if(occupied.has(stop) || (stop===start && i!==start))continue
+          if(!harvest){
+            returnStop=stop
+            if(!pursue)return true
+            continue
+          }
           target=i
           pos=stop
           return true
         }
-      })
+      },pursue || returning ? Infinity : movementBudget)
+      if(pos===null && returning)pos=returnStop??start
       if(pos===null){
         // Spread idle workers to cover different patches for future blooms.
         // Keep a lone worker at home when there is nothing to pursue.
@@ -265,7 +329,7 @@ class Garden {
             if(best===4)break
           }
         }
-      }else reserved.add(target)
+      }else if(target!==null)reserved.add(target)
       occupied.add(pos)
       if(fresh)team.workers.push(pos)
       else team.workers[w]=pos
@@ -287,18 +351,73 @@ class Garden {
       this.reduced+=collected
     }
   }
+  // Search the connected land component. Rank locations by remaining
+  // harvestable biomass per land hex within six steps, breaking ties by cost.
+  migrationStep(center,budget,includeProtected){
+    const land=this.habitat?.land
+    const cost=new Int32Array(size).fill(-1),order=[]
+    let path
+    const others=[...this.sources.keys()].filter(i=>i!==center)
+    routes(center,land,(ring,d,parent)=>{
+      path=parent
+      for(const i of ring){cost[i]=d;order.push(i)}
+    },Infinity,i=>hallClearance(i,others))
+    if(!path)return center
+    const mass=new Int32Array(size)
+    for(const i of order){
+      if(!this.cells[i] || (!includeProtected && this.protected.has(i)))continue
+      forEachHexRow(i,6,(base,start,end)=>{
+        for(let x=start;x<end;x++)mass[base+x%N]+=this.cells[i]
+      })
+    }
+    if(!this.migrationArea){
+      const radius=this.landRadius
+      this.measureLand(6)
+      this.migrationArea=this.localLand.slice()
+      if(radius)this.measureLand(radius)
+    }
+    let best=center
+    for(const i of order){
+      if(this.sources.has(i) || !this.fertility(i))continue
+      if(mass[i]*this.migrationArea[best]>mass[best]*this.migrationArea[i])best=i
+    }
+    while(best!==center && (cost[best]>budget || this.sources.has(best) || !this.fertility(best))){
+      best=path.get(best)
+    }
+    return best
+  }
+  moveSource(from,to){
+    if(!this.isLand(to) || !hallClearance(to,this.sources.keys(),from))return false
+    const team=this.teams.get(from),born=this.sources.get(from)
+    this.teams.delete(from)
+    this.sources.delete(from)
+    this.teams.set(to,team)
+    this.sources.set(to,born)
+    this.refreshZones()
+    return true
+  }
+  migrateHalls({migration=false,hallSpeed=10,reductions=2,includeProtected=false}){
+    for(const [center,team] of [...this.teams]){
+      team.ratio=reductions?team.collected/reductions:null
+      team.moved=false
+      if(!migration || !reductions || team.ratio>=.75 || !hallSpeed)continue
+      const destination=this.migrationStep(center,hallSpeed,includeProtected)
+      if(destination===center)continue
+      team.moved=this.moveSource(center,destination)
+    }
+  }
   step({target=50,amplitude=20,radius=28,tolerance=10,seeds=.5,spread=1.5,response=3,
-        sparseBoost=100,crowdDecay=100,reductions=2,includeProtected=false}={}){
+        sparseBoost=100,crowdDecay=100,reductions=2,includeProtected=false,harvestRadius=20,...movement}={}){
     const cells=this.cells,h=this.habitat,local=this.measure(radius)
-    const ideal=densityTarget(this.tick+1,{target,amplitude})*(1+3*radius*(radius+1))/2500
-    const low=ideal*(1-tolerance/100)
-    const high=ideal*(1+tolerance/100)
-    const mean=this.count*(1+3*radius*(radius+1))/size
-    // Soft feedback limits map-wide drift without a hard birth quota.
-    const correction=ideal?Math.exp(-response*6*(mean/ideal-1)):0
+    const targetRate=densityTarget(this.tick+1,{target,amplitude})/2500
+    const meanRate=this.landCount?this.count/this.landCount:0
+    const correction=targetRate?Math.exp(-response*6*(meanRate/targetRate-1)):0
     const next=cells.slice()
     // Read only the previous generation for all density and neighbour decisions.
     for(let i=0;i<size;i++){
+      if(!this.isLand(i))continue
+      const ideal=targetRate*this.localLand[i],mean=meanRate*this.localLand[i]
+      const low=ideal*(1-tolerance/100),high=ideal*(1+tolerance/100)
       const rate=this.fertility(i)
       if(!cells[i]){
         if(!rate || this.exempt.has(i) || local[i]>=low)continue
@@ -318,10 +437,9 @@ class Garden {
         if(open.length)next[open[Math.floor(Math.random()*open.length)]]=1
       }
     }
-    this.finishRound(next,reductions,includeProtected)
+    this.finishRound(next,reductions,includeProtected,harvestRadius,movement)
   }
-  finishRound(next,reductions,includeProtected){
-    const cells=this.cells
+  pulseSources(next){
     for(const [center,start] of this.sources){
       if(start===this.tick){
         if(this.fertility(center))next[center]=Math.max(1,next[center])
@@ -329,15 +447,21 @@ class Garden {
         if(this.fertility(i))next[i]=Math.min(7,next[i]+1)
       }
     }
+  }
+  finishRound(next,reductions,includeProtected,harvestRadius,movement={}){
+    const cells=this.cells
+    this.pulseSources(next)
     this.count=0
     for(let i=0;i<size;i++){
+      if(!this.isLand(i))next[i]=0
       this.ages[i]=next[i]?(cells[i]?this.ages[i]+1:1):0
       if(next[i] && !this.exempt.has(i))this.count++
     }
     this.cells=next
     this.tick++
     this.cachedRadius=0
-    this.reduceAroundSources(reductions,includeProtected)
+    this.reduceAroundSources(reductions,includeProtected,harvestRadius,movement.breederSpeed)
+    this.migrateHalls({...movement,reductions,includeProtected})
   }
 }
 
