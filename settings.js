@@ -89,11 +89,39 @@ function parseSettings(text){
 }
 
 function fileStatus(message,error=false){
+  $('shareLink').hidden=true
   const status=$('fileStatus')
   status.hidden=false
   status.style.color=error?'#ff978f':'var(--mint)'
   status.textContent=message
 }
+function setupLink(){
+  const text=settingsText().replace(/ *#.*$/gm,'').replace(/ = /g,'=').replace(/\n+/g,'\n').trim()
+  parseSettings(text)
+  const url=new URL(location.protocol==='file:'
+    ? 'https://minimumcosttohumanity.github.io/hex-game-of-life/'
+    : location.pathname,location.href)
+  url.searchParams.set('model',model)
+  url.hash='settings='+encodeURIComponent(text)
+  return url.href
+}
+$('shareSetup').onclick=async()=>{
+  let link
+  try{link=setupLink()}
+  catch(error){fileStatus(error.message,true);return}
+  try{
+    await navigator.clipboard.writeText(link)
+    fileStatus('Link copied. Opens this setup paused at generation 0.')
+  }catch{
+    fileStatus('Copy the link below to share this setup at generation 0.')
+    const field=$('shareLink')
+    field.value=link
+    field.hidden=false
+    field.focus()
+    field.select()
+  }
+}
+$('shareLink').onclick=e=>e.target.select()
 function applySettings(data){
   run(false)
   setPlacement(false)

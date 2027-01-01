@@ -1,5 +1,7 @@
 # Hexbloom
 
+Click **Share** to copy a link to the current model, rules, speed, display options, placement settings and CLAN HALL locations. If clipboard access is blocked, copy the selected URL. The link starts a fresh paused run at generation zero. It does not include biomass, Breeder positions, history or random draws. Anyone with the link can read the settings. Links created from a local file open the public GitHub Pages dashboard.
+
 Open the [illustrated Model I guide](model-i-guide.html) or the [Tartarus server specification](model-i-spec.html) in a browser. Both work offline as standalone files and are available from the dashboard tabs.
 
 Hexbloom simulates growing and fading patches of biomass on a 150 × 150 hex map. Each hex has six neighbours and holds 0–7 biomass. The edges wrap, and a five-to-six-hex sea border surrounds the land.

@@ -62,12 +62,14 @@ main[hidden],#reading iframe[hidden]{display:none}
 <article>
 <div class="tools">
 <button id="play"></button><button id="step">▸│ Step</button><button id="reset">↻ Restart</button><button id="clear">Clear</button>
+<button id="shareSetup" style="color:var(--mint)" title="Copy a link to this setup at generation zero">Share</button>
 <button id="saveSettings">Save TOML</button>
 <button id="loadSettings" title="Start a fresh paused run from a settings file">Load TOML</button>
 <input id="settingsFile" type="file" accept=".toml" hidden>
 <select id="speed" aria-label="Generations per second"><option value="1">1 gen/s</option><option value="3">3 gen/s</option><option selected value="6">6 gen/s</option><option value="12">12 gen/s</option><option value="24">24 gen/s</option></select>
 </div>
 <div role="status" id="fileStatus" class="hint" style="margin:0 17px 10px" hidden></div>
+<input id="shareLink" aria-label="Setup link to copy" readonly hidden style="width:calc(100% - 34px);margin:0 17px 12px;height:36px;cursor:text">
 <div class="sources">
 <button id="place" aria-pressed="false">Place CLAN HALLS</button><span id="points"></span>
 <label><input type="checkbox" checked id="reach"> Max harvest radii</label>
